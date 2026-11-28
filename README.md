@@ -1,6 +1,6 @@
 # calm x
 
-A Chrome/Arc extension that makes X's web client something you read, not something that scores you.
+A Chrome extension that lets you use the X web client with your cognitive sovereignty intact. Inspired by and extrapolated from [yusukesaitoh/calm-twitter](https://github.com/yusukesaitoh/calm-twitter), which recently stopped working after X shipped a UI update.
 
 - **Hides engagement metrics.** Replies, reposts, likes, views, bookmarks, follower counts, profile post counts and trend counts can each be turned off separately. Hold <kbd>Alt</kbd><kbd>Shift</kbd><kbd>M</kbd> to peek.
 - **Quiets the notification bell.** The bell becomes a small symbol with one unassuming dot when something's there, never a number. The count also goes from the tab title and the installed-app badge.
@@ -13,7 +13,7 @@ Settings live in a control panel. Open it from the **Calm** item under X's left 
 ## Install
 
 1. Clone this repo.
-2. Open `chrome://extensions` (or `arc://extensions`) and turn on **Developer mode**.
+2. Open `chrome://extensions`and turn on **Developer mode**.
 3. Click **Load unpacked** and select this folder.
 
 ## How it works
