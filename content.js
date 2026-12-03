@@ -316,6 +316,17 @@
     if (L.wide && !SPLIT_ROUTE.test(location.pathname)) {
       const main = document.querySelector('main');
       if (main) {
+        // Tag the flex shell and left sidebar sibling so [leftbar + main] center together with no dead gap
+        if (main.parentElement) {
+          main.parentElement.classList.add('calmx-shell');
+          const homeLink = [...document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')].find(a => !a.closest('main'));
+          if (homeLink) {
+            let leftbar = homeLink;
+            while (leftbar.parentElement && leftbar.parentElement !== main.parentElement) leftbar = leftbar.parentElement;
+            if (leftbar.parentElement === main.parentElement && leftbar !== main) leftbar.classList.add('calmx-leftbar');
+          }
+        }
+
         let primary = main.querySelector('[data-testid="primaryColumn"]');
         if (!primary) {
           const anchor = main.querySelector('[role="tablist"], article');
@@ -338,29 +349,37 @@
         }
 
         // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
-        const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"]');
+        const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
         if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
           let comp = box.parentElement;
+          let submit = null;
           while (comp && comp !== scope) {
-            if (comp.querySelector('[data-testid="tweetButtonInline"], button[type="button"], [role="button"]')) {
-              const hasSubmit = [...comp.querySelectorAll('button, [role="button"]')].some(
-                b => /^(post|tweet|reply)$/i.test(b.textContent.trim()) || b.matches('[data-testid="tweetButtonInline"]')
+            submit = comp.querySelector('[data-testid="tweetButtonInline"]')
+              || [...comp.querySelectorAll('button, [role="button"]')].find(
+                b => /^(post|tweet|reply)$/i.test(b.textContent.trim())
               );
-              if (hasSubmit) break;
-            }
+            if (submit) break;
             comp = comp.parentElement;
           }
-          if (comp && comp !== scope) {
+          if (comp && comp !== scope && submit) {
             comp.classList.add('calmx-composer');
-            for (const d of comp.querySelectorAll('div')) {
-              if (isNarrowCap(d, 400, 660)) d.classList.add('calmx-composer-inner');
+            // Climb from submit to the toolbar row that holds both the icon buttons and the submit button
+            let bar = submit.parentElement;
+            while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
+            if (bar && bar !== comp) {
+              bar.classList.add('calmx-composer-bar');
+              // Expand every ancestor between bar and comp so nothing caps the toolbar width
+              let anc = bar.parentElement;
+              while (anc && anc !== comp) {
+                anc.classList.add('calmx-composer-inner');
+                anc = anc.parentElement;
+              }
             }
-            const submit = comp.querySelector('[data-testid="tweetButtonInline"]')
-              || [...comp.querySelectorAll('button, [role="button"]')].find(b => /^(post|tweet|reply)$/i.test(b.textContent.trim()));
-            if (submit) {
-              let bar = submit.parentElement;
-              while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
-              if (bar && bar !== comp) bar.classList.add('calmx-composer-bar');
+            // Also expand ancestors of the textbox up to comp
+            let tAnc = box.parentElement;
+            while (tAnc && tAnc !== comp) {
+              tAnc.classList.add('calmx-composer-inner');
+              tAnc = tAnc.parentElement;
             }
           }
         }
@@ -399,20 +418,28 @@
     if (L.minimalAccount) {
       let acct = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
       if (!acct) {
-        const imgs = document.querySelectorAll('img[src*="profile_images"]');
-        for (const img of imgs) {
+        for (const img of document.querySelectorAll('img[src*="profile_images"]')) {
           if (img.closest('main, article, [role="dialog"]')) continue;
           const btn = img.closest('button, [role="button"]');
-          if (btn && btn.getBoundingClientRect().top > innerHeight * 0.65) { acct = btn; break; }
+          if (btn && btn.getBoundingClientRect().top > innerHeight * 0.6) { acct = btn; break; }
         }
       }
       if (acct) {
         acct.classList.add('calmx-account-btn');
         const img = acct.querySelector('img[src*="profile_images"]');
         if (img) {
+          // Climb to the highest avatar-only wrapper (no text and no svg) inside acct
           let av = img;
-          while (av.parentElement && av.parentElement !== acct) av = av.parentElement;
-          if (av.parentElement === acct) av.classList.add('calmx-account-avatar');
+          while (
+            av.parentElement &&
+            av.parentElement !== acct &&
+            av.parentElement.textContent.trim() === '' &&
+            !av.parentElement.querySelector('svg')
+          ) {
+            av = av.parentElement;
+          }
+          av.classList.add('calmx-account-avatar');
+          if (av.parentElement) av.parentElement.classList.add('calmx-account-row');
         }
       }
     }
@@ -563,13 +590,15 @@
     if (m) {
       const r = m.last.getBoundingClientRect();
       const hr = m.home.getBoundingClientRect();
-      const label = m.home.querySelector('span, div:not(:has(svg))');
+      const label = [...m.home.querySelectorAll('span, div')].find(
+        e => e.children.length === 0 && e.textContent.trim().length > 0 && !e.closest('svg')
+      ) || m.home.querySelector('span, div:not(:has(svg))');
       const cs = getComputedStyle(label || m.home);
       btn.style.color = getComputedStyle(m.home).color;
       btn.style.fontFamily = cs.fontFamily;
       btn.style.fontSize = cs.fontSize;
-      const labelVisible = label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10;
-      const compact = !labelVisible && hr.width < 120;
+      const labelVisible = !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
+      const compact = !labelVisible;
       // Open up a slot under the last menu item so the Post button moves down instead of being covered
       if (!m.last.classList.contains('calmx-more')) m.last.classList.add('calmx-more');
       root.style.setProperty('--calmx-gap', Math.round(r.height + 8) + 'px');
