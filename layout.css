@@ -303,9 +303,9 @@ html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) main {
   margin-inline: 0 !important;
 }
 
-/* Vertically center the left nav stack (logo, nav links, Calm, Tweet) inside the left column,
-   keeping the account switcher anchored at the bottom and falling back to top-aligned scrolling
-   on short viewports. */
+/* Keep the Twitter/X logo at its normal top position while vertically centering the nav items,
+   Calm, and Tweet button inside the left column; anchor the account switcher at the bottom and
+   fall back to top-aligned scrolling on short viewports. */
 html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
   align-self: start !important;
 }
@@ -348,6 +348,16 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   max-height: 100dvh !important;
   display: flex !important;
   flex-direction: column !important;
+  box-sizing: border-box !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vstack {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  flex: 1 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
   box-sizing: border-box !important;
 }
 
