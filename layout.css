@@ -7,6 +7,7 @@
 
 :root {
   --calmx-col-width: 860px;
+  --calmx-leftbar-w: 216px;
   --calmx-col-border: var(--x-border-divider, rgba(255, 255, 255, 0.12));
   --calmx-twitter-blue: #1d9bf0;
   --calmx-twitter-blue-hover: #1a8cd8;
@@ -20,7 +21,8 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="sidebarColumn"] 
   display: none !important;
 }
 
-/* Unified centered shell: left sidebar sits cleanly next to the wide timeline with no dead gap */
+/* Unified centered shell: compact left sidebar sits cleanly next to the wide timeline,
+   counterbalanced slightly left so the timeline itself sits near viewport center. */
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell {
   display: flex !important;
   flex-direction: row !important;
@@ -29,21 +31,40 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell {
   width: 100% !important;
   max-width: none !important;
   gap: 0 !important;
+  box-sizing: border-box !important;
+  padding-right: clamp(0px, calc((100vw - var(--calmx-col-width, 860px) - var(--calmx-leftbar-w, 216px)) * 0.55), 196px) !important;
 }
 
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar {
-  flex: 0 0 230px !important;
-  width: 230px !important;
-  min-width: 230px !important;
-  max-width: 230px !important;
+  flex: 0 0 var(--calmx-leftbar-w, 216px) !important;
+  width: var(--calmx-leftbar-w, 216px) !important;
+  min-width: var(--calmx-leftbar-w, 216px) !important;
+  max-width: var(--calmx-leftbar-w, 216px) !important;
+  margin-inline: 0 !important;
+  align-items: flex-start !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar-compact {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 88px !important;
   margin-inline: 0 !important;
 }
 
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
+  width: var(--calmx-leftbar-w, 216px) !important;
+  min-width: 0 !important;
+  max-width: var(--calmx-leftbar-w, 216px) !important;
+  box-sizing: border-box !important;
+}
+
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
-  max-width: 196px !important;
+  max-width: 176px !important;
 }
 
 /* Main area & primary column: clean wide rail right next to the left sidebar */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot,
 html.calmx-l-wide:not([data-calmx-route="split"]) main {
   flex: 0 1 var(--calmx-col-width, 860px) !important;
   width: min(var(--calmx-col-width, 860px), 100%) !important;
@@ -87,7 +108,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] 
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
   width: 100% !important;
   max-width: none !important;
-  padding-inline: 20px !important;
+  padding-inline: 16px !important;
   padding-block: 12px 14px !important;
   box-sizing: border-box !important;
 }
@@ -95,6 +116,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-inner {
   width: 100% !important;
   max-width: none !important;
+  min-width: 0 !important;
   flex-basis: auto !important;
   box-sizing: border-box !important;
 }
@@ -107,6 +129,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar {
   align-items: center !important;
 }
 
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar .calmx-composer-submit,
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar .calmx-tweet-btn,
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar [data-testid="tweetButtonInline"] {
   margin-left: auto !important;
@@ -114,7 +137,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar [data-test
 
 /* Tweets: breathing room, clean full-width action bar & media framing */
 html.calmx-l-wide:not([data-calmx-route="split"]) article {
-  padding-inline: 20px !important;
+  padding-inline: 16px !important;
   padding-block: 14px !important;
   transition: background-color 0.15s ease;
 }
@@ -148,12 +171,57 @@ html.calmx-l-wide:not([data-calmx-route="split"]) article video {
   max-height: 540px !important;
 }
 
+/* Focus mode (without Wide timeline): also keep the timeline shifted left & balanced instead of pushed right */
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-shell {
+  display: flex !important;
+  flex-direction: row !important;
+  justify-content: center !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  max-width: none !important;
+  gap: 0 !important;
+  box-sizing: border-box !important;
+  padding-right: clamp(0px, calc((100vw - 990px - 220px) * 0.55), 160px) !important;
+}
+
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar {
+  flex: 0 0 220px !important;
+  width: 220px !important;
+  min-width: 220px !important;
+  max-width: 220px !important;
+  margin-inline: 0 !important;
+  align-items: flex-start !important;
+}
+
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
+  width: 220px !important;
+  min-width: 0 !important;
+  max-width: 220px !important;
+  box-sizing: border-box !important;
+}
+
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
+  max-width: 176px !important;
+}
+
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-main-slot,
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) main {
+  flex: 0 1 auto !important;
+  margin-inline: 0 !important;
+}
+
 /* Responsive collapse for narrower viewports */
 @media (max-width: 1023px) {
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar {
+  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar,
+  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar {
     flex: 0 0 auto !important;
     width: auto !important;
     min-width: 0 !important;
+    max-width: 88px !important;
+  }
+  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner,
+  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
+    width: auto !important;
     max-width: 88px !important;
   }
 }
@@ -252,7 +320,7 @@ html.calmx-l-minimalAccount .calmx-account-row {
   gap: 0 !important;
 }
 
-html.calmx-l-minimalAccount .calmx-account-row > :not(.calmx-account-avatar) {
+html.calmx-l-minimalAccount .calmx-account-row > :not(.calmx-account-keep) {
   display: none !important;
 }
 
