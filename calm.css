@@ -1,0 +1,89 @@
+/* ---------- Metrics ---------- */
+html.calmx-h-replies   .calmx-m-replies,
+html.calmx-h-reposts   .calmx-m-reposts,
+html.calmx-h-likes     .calmx-m-likes,
+html.calmx-h-views     .calmx-m-views,
+html.calmx-h-views     .calmx-viewsbtn,
+html.calmx-h-bookmarks .calmx-m-bookmarks,
+html.calmx-h-follows   .calmx-m-follows,
+html.calmx-h-profile   .calmx-m-profile,
+html.calmx-h-trends    .calmx-m-trends,
+html.calmx-h-other     .calmx-m-other { display: none !important; }
+
+/* ---------- Bell ----------
+   CSS only: the bell svg is hidden and its wrapper draws the glyph with ::before and the dot with ::after. */
+html[data-calmx-bell=dot] .calmx-badge,
+html[data-calmx-bell=silent] .calmx-badge,
+html[data-calmx-bell=dot] .calmx-notif-icon,
+html[data-calmx-bell=silent] .calmx-notif-icon { display: none !important; }
+
+html[data-calmx-bell=dot] .calmx-iconbox,
+html[data-calmx-bell=silent] .calmx-iconbox-notif { position: relative; }
+
+html[data-calmx-bell=dot] .calmx-iconbox-notif::before,
+html[data-calmx-bell=silent] .calmx-iconbox-notif::before {
+  content: var(--calmx-glyph, "◦");
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  font: 400 1.45rem/1 ui-serif, "Iowan Old Style", Georgia, serif;
+  color: inherit;
+}
+
+/* The one unassuming dot */
+html[data-calmx-bell=dot] .calmx-unread .calmx-iconbox::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  right: -0.05rem;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--calmx-dot, var(--x-fg-secondary, #8a8a8a));
+  opacity: 0.9;
+  pointer-events: none;
+}
+html[data-calmx-bell=dot] .calmx-unread .calmx-iconbox-chat::after { top: -0.1rem; right: -0.3rem; }
+html[data-calmx-dot=accent] { --calmx-dot: var(--x-fg-brand, #1d9bf0); }
+
+/* ---------- Interface ---------- */
+html.calmx-u-trends      .calmx-sec-trends,
+html.calmx-u-whoToFollow .calmx-sec-follow,
+html.calmx-u-premium     .calmx-sec-premium,
+html.calmx-u-premium     .calmx-upsell,
+html.calmx-u-grok        .calmx-grok,
+html.calmx-u-ads         .calmx-ad,
+html.calmx-u-focus       .calmx-rightbar,
+html.calmx-nf-likes      .calmx-nf-like,
+html.calmx-nf-reposts    .calmx-nf-repost,
+html.calmx-nf-follows    .calmx-nf-follow { display: none !important; }
+
+html.calmx-u-verified [aria-label="Verified account"],
+html.calmx-u-verified svg[aria-label*="Verified"],
+html.calmx-u-verified [data-icon*="verified"] { display: none !important; }
+
+/* Focus mode: let the timeline breathe once the right column is gone */
+html.calmx-u-focus main { margin-inline: auto; }
+
+/* Hidden nav items (classes added by JS: calmx-nav-<key>) */
+html.calmx-n-grok .calmx-nav-grok,
+html.calmx-n-premium .calmx-nav-premium,
+html.calmx-n-verifiedOrgs .calmx-nav-verifiedOrgs,
+html.calmx-n-communities .calmx-nav-communities,
+html.calmx-n-lists .calmx-nav-lists,
+html.calmx-n-bookmarks .calmx-nav-bookmarks,
+html.calmx-n-explore .calmx-nav-explore,
+html.calmx-n-jobs .calmx-nav-jobs,
+html.calmx-n-business .calmx-nav-business,
+html.calmx-n-articles .calmx-nav-articles,
+html.calmx-n-monetization .calmx-nav-monetization { display: none !important; }
+
+/* Room for the in-page Calm button under X's menu */
+.calmx-more { margin-bottom: var(--calmx-gap, 56px) !important; }
+
+/* ---------- Peek (hold Alt+Shift+M) ---------- */
+html.calmx-peek [class*="calmx-m-"],
+html.calmx-peek .calmx-viewsbtn,
+html.calmx-peek .calmx-badge { display: revert !important; }
