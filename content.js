@@ -342,12 +342,22 @@
     return { shell, leftbar, mainSlot, homeLink };
   }
 
+  let leftbarRO = null, observedLeftbar = null;
+  function observeLeftbar(el) {
+    if (!el || el === observedLeftbar || typeof ResizeObserver !== 'function') return;
+    if (!leftbarRO) leftbarRO = new ResizeObserver(() => { if (host) requestAnimationFrame(placeLauncher); });
+    if (observedLeftbar) leftbarRO.unobserve(observedLeftbar);
+    observedLeftbar = el;
+    leftbarRO.observe(el);
+  }
+
   function tagShellAndSidebar(main) {
     const found = findShell(main);
     if (!found) return;
     const { shell, leftbar, mainSlot, homeLink } = found;
     shell.classList.add('calmx-shell');
     mainSlot.classList.add('calmx-main-slot');
+    observeLeftbar(leftbar);
 
     // Uncap any centered ancestor of shell that restricts full-width layout
     for (let anc = shell.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
@@ -370,7 +380,8 @@
         const cs = getComputedStyle(cur);
         const w = parseFloat(cs.width);
         const mw = parseFloat(cs.minWidth);
-        if (cs.position === 'fixed' || cs.position === 'sticky' || (Number.isFinite(w) && w >= 195 && w <= 360) || (Number.isFinite(mw) && mw >= 195 && mw <= 360)) {
+        if (cur.parentElement === leftbar || cs.position === 'fixed' || cs.position === 'sticky'
+          || (Number.isFinite(w) && w >= 195 && w <= 360) || (Number.isFinite(mw) && mw >= 195 && mw <= 360)) {
           cur.classList.add('calmx-leftbar-fixed');
         }
       }
@@ -593,10 +604,64 @@
     obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'data-calmx-count'] });
     queue(null);
   }
-  apply(); // defaults immediately, before storage answers
-  chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); apply(); });
+  // ---------------------------------------------------------------- persistent settings backup
+  // Mirror settings to x.com's localStorage so preferences survive removing & re-loading unpacked ZIPs.
+  const LS_KEY = 'calmx_settings_v1';
+  function readBackup() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    } catch { return null; }
+  }
+  function writeBackup(obj) {
+    try {
+      if (!obj || Object.keys(obj).length === 0) localStorage.removeItem(LS_KEY);
+      else localStorage.setItem(LS_KEY, JSON.stringify(obj));
+    } catch {}
+  }
+  function cleanStored(stored) {
+    const out = {};
+    for (const [k, v] of Object.entries(stored || {})) {
+      if (k !== '_reset') out[k] = v;
+    }
+    return out;
+  }
+
+  function syncFromStorage(stored, allowRestore) {
+    const raw = stored || {};
+    const keys = Object.keys(raw);
+    const clean = cleanStored(raw);
+    if (keys.length === 0) {
+      const backup = allowRestore ? readBackup() : null;
+      if (backup && Object.keys(backup).length > 0) {
+        S = merge(DEFAULTS, backup);
+        apply();
+        try { chrome.storage.sync.set(backup); } catch {}
+        return;
+      }
+      S = DEFAULTS;
+      apply();
+      return;
+    }
+    if (Object.keys(clean).length === 0 && raw._reset) {
+      writeBackup(null);
+      S = DEFAULTS;
+      apply();
+      return;
+    }
+    writeBackup(clean);
+    S = merge(DEFAULTS, clean);
+    apply();
+  }
+
+  const initialBackup = readBackup();
+  if (initialBackup) S = merge(DEFAULTS, initialBackup);
+  apply(); // saved backup or defaults immediately, before storage answers
+  chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, true));
   chrome.storage.onChanged.addListener(() => {
-    chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); apply(); });
+    chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, false));
   });
 
   if (document.body) start();
@@ -781,7 +846,14 @@
   });
   addEventListener('mousedown', (e) => { if (open && !e.composedPath().includes(host)) togglePanel(false); }, true);
   addEventListener('message', (e) => {
-    if (e.origin + '/' === chrome.runtime.getURL('') && e.data?.calmx === 'close') togglePanel(false);
+    if (e.origin + '/' !== chrome.runtime.getURL('')) return;
+    if (e.data?.calmx === 'close') togglePanel(false);
+    else if (e.data?.calmx === 'reset') writeBackup(null);
+    else if (e.data?.calmx === 'width') {
+      const colW = Math.max(640, Math.min(1200, Number(e.data.value) || 860));
+      root.style.setProperty('--calmx-col-width', colW + 'px');
+      if (host) requestAnimationFrame(placeLauncher);
+    }
   });
 
   // ---------------------------------------------------------------- peek

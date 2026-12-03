@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "calm twittuh",
   "version": "2.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvYBfeHsoPBXd8aTDwhR0NUMGXYxvfF08rDx1JWCBbG3g5KENjPtO5almNrsuqluMGRZ7lGIWVtwOWZQVfhcXQ9BClOkI9VNyigQaHG92aM8TyC2zPgLqn8zgjJ5WP1zwfzMV15w1a15nssvh1b91GAEelrOwrXB3iAwiR+Irh1u6PE/YPq5xzR9a/c+SOuW+77KCsO+cXC08G89LbfKFwBcP/7gr8tJVjvorZkxcQT0Aj4Rv7PB6R8srDhGXQPHftQBwtlWWlZRPJyvmjrysl8+bla2ovFIgLpzk3ZcSQ8/nnPpKo653g+bdzUqIs4Dh66Nn6W2fdOsqVzIf0Y5hZQIDAQAB",
   "description": "A calmer X with optional wide classic Twitter UI: hides engagement metrics, quiets the bell, cleans up the layout, adds reading themes.",
   "permissions": [
     "storage"
