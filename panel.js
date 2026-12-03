@@ -79,10 +79,20 @@ fs.oninput = () => { $('#fontScaleOut').textContent = Math.round(fs.value * 100)
 fs.onchange = () => set('fontScale', parseFloat(fs.value));
 
 const cw = $('#colWidth');
-cw.oninput = () => { $('#colWidthOut').textContent = cw.value + 'px'; };
+cw.oninput = () => {
+  $('#colWidthOut').textContent = cw.value + 'px';
+  if (EMBED) parent.postMessage({ calmx: 'width', value: parseInt(cw.value, 10) }, '*');
+};
 cw.onchange = () => set('layout.width', parseInt(cw.value, 10));
 
-$('#reset').onclick = () => { chrome.storage.sync.clear(); S = DEFAULTS; render(); };
+$('#reset').onclick = () => {
+  chrome.storage.sync.clear(() => {
+    chrome.storage.sync.set({ _reset: Date.now() });
+  });
+  if (EMBED) parent.postMessage({ calmx: 'reset' }, '*');
+  S = DEFAULTS;
+  render();
+};
 
 function render() {
   // Panel wears the chosen theme
