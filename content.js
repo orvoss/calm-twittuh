@@ -1,0 +1,458 @@
+// calm x — content script.
+// Finds things by shape and meaning (aria labels, engagement attributes, link targets, metric words)
+// rather than X's class names, then tags them with calmx-* classes. calm.css decides what to hide
+// based on the classes the current settings put on <html>, so settings changes apply instantly.
+(() => {
+  const { DEFAULTS, THEMES, GLYPHS, NAV, merge } = globalThis.CALMX;
+  const root = document.documentElement;
+  let S = DEFAULTS;
+
+  // ---------------------------------------------------------------- settings → <html>
+  function apply() {
+    const cls = [];
+    for (const [k, on] of Object.entries(S.metrics)) if (on) cls.push('calmx-h-' + k);
+    for (const [k, on] of Object.entries(S.ui)) if (on) cls.push('calmx-u-' + k);
+    for (const [k, on] of Object.entries(S.nav)) if (on) cls.push('calmx-n-' + k);
+    for (const [k, on] of Object.entries(S.notifPage)) if (on && k !== 'mentionsFirst') cls.push('calmx-nf-' + k);
+    const keep = [...root.classList].filter(c => !/^calmx-[hunf]+-/.test(c));
+    root.className = [...keep, ...cls].join(' ');
+
+    root.dataset.calmxBell = S.bell.mode;
+    root.dataset.calmxDot = S.bell.dotTone;
+    root.dataset.calmxTitle = S.bell.titleCount ? '1' : '0';
+    root.style.setProperty('--calmx-glyph', JSON.stringify(GLYPHS[S.bell.glyph] ?? GLYPHS.circle));
+
+    const t = THEMES[S.theme];
+    if (t && t.mode) {
+      root.dataset.calmxTheme = S.theme;
+      root.dataset.calmxMode = t.mode;
+      root.style.setProperty('--c-light', t.light);
+      root.style.setProperty('--c-dark', t.dark);
+      root.style.setProperty('--c-accent', t.accent);
+      root.style.setProperty('--c-font', t.font);
+      root.dataset.calmxStyle = t.style || 'sans';
+      if (t.display) root.style.setProperty('--c-display', t.display); else root.style.removeProperty('--c-display');
+      if (t.displayWeight) { root.style.setProperty('--c-display-weight', t.displayWeight); root.dataset.calmxDisplayWeight = t.displayWeight; }
+      else { root.style.removeProperty('--c-display-weight'); delete root.dataset.calmxDisplayWeight; }
+      root.style.setProperty('--c-size', t.size || 1);
+    } else {
+      delete root.dataset.calmxTheme;
+      delete root.dataset.calmxMode;
+      delete root.dataset.calmxStyle;
+      delete root.dataset.calmxDisplayWeight;
+    }
+    if (S.fontScale && S.fontScale !== 1) root.style.setProperty('--x-font-scale', S.fontScale, 'important');
+    else root.style.removeProperty('--x-font-scale');
+
+    fixTitle();
+    if (document.body) scan(document.body);
+  }
+
+  // ---------------------------------------------------------------- metrics
+  const COUNT = /^\s*\d[\d.,\s  ]{0,12}\s*[^\s\d]{0,6}\s*$/;
+  const WORD_CAT = [
+    [/^(views?|näyttökertaa|katselukertaa)$/i, 'views'],
+    [/^(reposts?|retweets?|quotes?|quote (posts?|tweets?)|uudelleenjulkaisua|lainausta)$/i, 'reposts'],
+    [/^(likes?|tykkäystä|tykkäys)$/i, 'likes'],
+    [/^(replies|reply|vastausta)$/i, 'replies'],
+    [/^(bookmarks?|kirjanmerkkiä)$/i, 'bookmarks'],
+    [/^(followers?|following|subscribers?|seuraajaa|seurattavaa)$/i, 'follows'],
+    [/^(posts?|tweets?|julkaisua)$/i, 'posts'],
+    [/^(affiliates?)$/i, 'profile'],
+    [/^(members?|listeners?|votes?|jäsentä|ääntä)$/i, 'other'],
+  ];
+  const METRIC = /^\s*(\d[\d.,\s  ]{0,12}\s*(?:[KMBkmb]|t\.|milj\.|tuh\.|mrd\.)?)\s*([^\d]{3,22}?)\s*$/;
+  const ENGAGE = { reply: 'replies', retweet: 'reposts', quote: 'reposts', like: 'likes', generic: 'views', view: 'views', analytics: 'views', bookmark: 'bookmarks' };
+  const LINK_CAT = [
+    [/\/(verified_)?followers$|\/following$|\/followers_you_follow$|\/subscribers$/, 'follows'],
+    [/\/affiliates$/, 'profile'],
+    [/\/(quotes|retweets|reposts)$/, 'reposts'],
+    [/\/likes$/, 'likes'],
+    [/\/analytics$/, 'views'],
+  ];
+  const SKIP = '[lang]:not(html), [contenteditable="true"], textarea, input';
+  const HEADER_NAV_SKIP = 'nav[aria-label="Footer"]';
+
+  function tag(el, cat) {
+    if (!el) return;
+    const c = 'calmx-m-' + cat;
+    if (!el.classList.contains(c)) el.classList.add(c);
+  }
+
+  function catFromButton(btn) {
+    const eng = btn.closest('[data-engagement-action]')?.getAttribute('data-engagement-action');
+    if (eng && ENGAGE[eng]) return ENGAGE[eng];
+    const label = (btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('href') || '');
+    if (/in_reply_to|repl/i.test(label)) return 'replies';
+    if (/repost|retweet|quote/i.test(label)) return 'reposts';
+    if (/\blike/i.test(label)) return 'likes';
+    if (/view|analytics/i.test(label)) return 'views';
+    if (/bookmark/i.test(label)) return 'bookmarks';
+    return 'other';
+  }
+
+  function checkText(node) {
+    const text = node.nodeValue;
+    if (!text || !/\d/.test(text) || text.length > 40) return;
+    const el = node.parentElement;
+    if (!el || el.closest(SKIP) || el.closest(HEADER_NAV_SKIP)) return;
+    if (el.closest('.calmx-notif, .calmx-chat')) return; // badges are handled by the bell logic
+
+    const isCount = COUNT.test(text);
+
+    // 1. Links to follower / quote / like lists
+    if (isCount) {
+      const a = el.closest('a[href]');
+      if (a) {
+        const href = a.getAttribute('href');
+        for (const [re, cat] of LINK_CAT) if (re.test(href)) return tag(el, cat);
+      }
+    }
+
+    // 2. Count inside an engagement / icon button
+    if (isCount) {
+      const btn = el.closest('[data-engagement-action], button, [role="button"], a, [role="link"]');
+      if (btn && (btn.hasAttribute('data-engagement-action') || btn.querySelector('svg')) && btn.textContent.trim().length <= 20) {
+        const cat = catFromButton(btn);
+        tag(el, cat);
+        if (cat === 'views') btn.closest('[data-engagement-action], button, a')?.classList.add('calmx-viewsbtn');
+        return;
+      }
+    }
+
+    // 3. Number + metric word ("1.2K Views", "74.5K posts", "85 Affiliates"), in one node or split across a few
+    let a = el;
+    for (let i = 0; i < 4 && a; i++, a = a.parentElement) {
+      const t = a.textContent;
+      if (t.length > 60) break;
+      const m = METRIC.exec(t);
+      if (!m) continue;
+      let cat = null;
+      for (const [re, c] of WORD_CAT) if (re.test(m[2].trim())) { cat = c; break; }
+      if (!cat) continue;
+      if (cat === 'posts') cat = a.closest('aside') || location.pathname.startsWith('/explore') ? 'trends' : 'profile';
+      return tag(a, cat);
+    }
+  }
+
+  // ---------------------------------------------------------------- bell, chat, title, favicon
+  const NOTIF_SEL = 'a[href="/notifications"], a[href^="/notifications?"], a[href="https://x.com/notifications"]';
+  const CHAT_SEL = 'a[href="/messages"], a[href^="/i/chat"], a[href="/chat"], a[href="https://x.com/messages"]';
+  let titleCount = 0;
+
+  function isDotBadge(e) {
+    if (e.children.length || e.textContent.trim() || e.closest('svg')) return false;
+    const r = e.getBoundingClientRect();
+    if (!r.width || r.width > 14 || r.height > 14) return false;
+    const cs = getComputedStyle(e);
+    return parseFloat(cs.borderRadius) >= r.width / 2 - 1 && cs.backgroundColor !== 'rgba(0, 0, 0, 0)';
+  }
+
+  function calmLink(link, kind) {
+    link.classList.add(kind === 'notif' ? 'calmx-notif' : 'calmx-chat');
+    // CSS-only: classes on X's own elements, no inserted nodes (inserting into React's tree is unsafe)
+    const icon = link.querySelector('svg');
+    if (icon) {
+      icon.classList.add(kind === 'notif' ? 'calmx-notif-icon' : 'calmx-chat-icon');
+      const box = icon.parentElement;
+      if (box) box.classList.add('calmx-iconbox', kind === 'notif' ? 'calmx-iconbox-notif' : 'calmx-iconbox-chat');
+    }
+    // Tag badges: any number in the link, or a tiny filled circle
+    let unread = false;
+    for (const e of link.querySelectorAll('*')) {
+      if (e.classList.contains('calmx-badge')) { unread = true; continue; }
+      if (e.closest('svg')) continue;
+      const own = [...e.childNodes].some(n => n.nodeType === 3 && /\d/.test(n.nodeValue));
+      if (own || isDotBadge(e)) { e.classList.add('calmx-badge'); unread = true; }
+    }
+    if (/\d/.test(link.getAttribute('aria-label') || '')) unread = true;
+    if (kind === 'notif' && titleCount > 0) unread = true;
+    if (kind === 'notif' && location.pathname.startsWith('/notifications')) unread = false;
+    link.classList.toggle('calmx-unread', unread);
+  }
+
+  function scanLinks() {
+    const calm = S.bell.mode !== 'x';
+    if (!calm) return;
+    document.querySelectorAll(NOTIF_SEL).forEach(l => { if (!l.closest('main')) calmLink(l, 'notif'); });
+    if (S.bell.chat) document.querySelectorAll(CHAT_SEL).forEach(l => { if (!l.closest('main')) calmLink(l, 'chat'); });
+  }
+
+  // page-world.js strips the count from X's title writes and leaves it on <html data-calmx-count>.
+  // Never write the title or favicon from here: X re-asserts them, and any fight freezes the page.
+  function fixTitle() {
+    const m = /^\((\d+)\+?\)\s*/.exec(document.title);
+    titleCount = m ? +m[1] : +(root.dataset.calmxCount || 0);
+  }
+
+  // ---------------------------------------------------------------- interface
+  const SECTIONS = [
+    [/what.?s happening|trending|trends for you|today.?s news|news for you|explore/i, 'calmx-sec-trends'],
+    [/who to follow|you might like|relevant people|suggested for you/i, 'calmx-sec-follow'],
+    [/premium|subscribe|upgrade|verified/i, 'calmx-sec-premium'],
+    [/grok/i, 'calmx-grok'],
+  ];
+
+  function scanInterface() {
+    const main = document.querySelector('main');
+    const mainRight = main ? main.getBoundingClientRect().right : Infinity;
+
+    for (const aside of document.querySelectorAll('aside')) {
+      const r = aside.getBoundingClientRect();
+      if (r.width && r.left >= mainRight - 4) aside.classList.add('calmx-rightbar');
+    }
+    // Sidebar cards by heading text
+    for (const h of document.querySelectorAll('aside h2, aside h3, aside [role="heading"]')) {
+      const card = h.closest('section') || h.parentElement?.parentElement;
+      if (!card || card.closest('main')) continue;
+      for (const [re, c] of SECTIONS) if (re.test(h.textContent)) { card.classList.add(c); break; }
+    }
+    // Left nav items by link target (outside the timeline)
+    for (const a of document.querySelectorAll('a[href]')) {
+      if (a.closest('main, article')) continue;
+      const href = a.getAttribute('href').replace(/^https:\/\/(x|twitter)\.com/, '');
+      for (const [key, frags] of Object.entries(NAV)) {
+        if (frags.some(f => href === f || href.startsWith(f + '/') || href.startsWith(f + '?'))) { a.classList.add('calmx-nav-' + key); break; }
+      }
+      if (/\/i\/premium|verified-choose|premium_sign_up/.test(href) && !a.className.includes('calmx-nav-')) a.classList.add('calmx-upsell');
+    }
+    // Grok buttons inside posts and floating
+    for (const b of document.querySelectorAll('[aria-label*="Grok" i], [data-icon*="grok" i]')) {
+      (b.closest('button, a, [role="button"]') || b).classList.add('calmx-grok');
+    }
+    // Ads
+    for (const art of document.querySelectorAll('article:not(.calmx-adchecked)')) {
+      art.classList.add('calmx-adchecked');
+      const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+      let n, isAd = false;
+      while ((n = w.nextNode())) { const t = n.nodeValue.trim(); if ((t === 'Ad' || t === 'Promoted' || t === 'Mainos') && !n.parentElement.closest('[lang]:not(html)')) { isAd = true; break; } }
+      if (isAd) art.classList.add('calmx-ad');
+    }
+    if (location.pathname.startsWith('/notifications')) scanNotificationsPage();
+  }
+
+  const NF = [
+    [/\bliked\b|\btykkäsi/i, 'calmx-nf-like'],
+    [/\breposted\b|\bretweeted\b|uudelleenjulkaisi/i, 'calmx-nf-repost'],
+    [/\bfollowed you\b|alkoi seurata/i, 'calmx-nf-follow'],
+  ];
+  function scanNotificationsPage() {
+    const main = document.querySelector('main');
+    if (!main) return;
+    const w = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const t = n.nodeValue;
+      if (t.length > 120) continue;
+      const el = n.parentElement;
+      if (!el || el.closest('[lang]:not(html), .calmx-nf-like, .calmx-nf-repost, .calmx-nf-follow')) continue;
+      for (const [re, c] of NF) {
+        if (!re.test(t)) continue;
+        // Climb to the list item: the ancestor whose parent holds several siblings
+        let item = el;
+        while (item.parentElement && item.parentElement !== main && item.parentElement.children.length < 3) item = item.parentElement;
+        if (item.parentElement && item !== main) item.classList.add(c);
+        break;
+      }
+    }
+  }
+
+  // Click "Following" on home / "Mentions" on notifications once per visit
+  let lastPath = '';
+  function autoTabs() {
+    if (location.pathname === lastPath) return;
+    const path = location.pathname;
+    const want = path === '/home' && S.ui.followingFirst ? /^following$/i
+      : path === '/notifications' && S.notifPage.mentionsFirst ? /^mentions$/i : null;
+    if (!want) { lastPath = path; return; }
+    const tab = [...document.querySelectorAll('[role="tab"], [role="tablist"] a, [role="tablist"] button, main nav a')]
+      .find(t => want.test(t.textContent.trim()));
+    if (!tab) return; // try again on the next mutation
+    lastPath = path;
+    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+  }
+
+  // ---------------------------------------------------------------- scanning
+  function scan(rootNode) {
+    if (rootNode.nodeType === Node.TEXT_NODE) checkText(rootNode);
+    else if (rootNode.nodeType === Node.ELEMENT_NODE) {
+      const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) checkText(n);
+    }
+  }
+
+  let pending = new Set(), queued = false, lastGlobal = 0;
+  function flush() {
+    queued = false;
+    const batch = pending; pending = new Set();
+    for (const n of batch) if (n.isConnected) scan(n);
+    const now = performance.now();
+    if (now - lastGlobal > 250) {
+      lastGlobal = now;
+      fixTitle(); scanLinks(); scanInterface(); autoTabs(); if (document.body) placeLauncher();
+    } else if (!queued) { queued = true; setTimeout(flush, 260); }
+  }
+  function queue(n) {
+    if (n) pending.add(n);
+    if (!queued) { queued = true; requestAnimationFrame(flush); }
+  }
+
+  const obs = new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'characterData') {
+        const el = m.target.parentElement;
+        if (el && /calmx-m-/.test(el.className) && !/\d/.test(el.textContent)) el.className = el.className.replace(/\s*calmx-m-\w+/g, '');
+        queue(m.target);
+      } else if (m.type === 'childList') {
+        for (const n of m.addedNodes) queue(n);
+        if (m.target.nodeName === 'TITLE' || m.target.nodeName === 'HEAD') queue(null);
+      } else queue(null);
+    }
+  });
+
+  function start() {
+    scan(document.body);
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'data-calmx-count'] });
+    queue(null);
+  }
+  apply(); // defaults immediately, before storage answers
+  chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); apply(); });
+  chrome.storage.onChanged.addListener(() => {
+    chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); apply(); });
+  });
+
+  if (document.body) start();
+  else new MutationObserver((_, o) => { if (document.body) { o.disconnect(); start(); } }).observe(root, { childList: true });
+
+  // ---------------------------------------------------------------- in-page launcher
+  // A "Calm" item that sits under X's left menu and opens the panel in a popover.
+  // It lives in its own shadow root on <html>, positioned over the menu, so nothing is
+  // inserted into X's React tree.
+  let host, btn, frame, open = false;
+
+  function buildLauncher() {
+    host = document.createElement('div');
+    host.id = 'calmx-root';
+    const sh = host.attachShadow({ mode: 'open' });
+    sh.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .btn {
+          position: fixed; z-index: 2147483000; display: none; align-items: center; gap: 20px;
+          box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 999px;
+          background: transparent; color: inherit; cursor: pointer;
+          font: inherit; text-align: left; transition: background .15s;
+        }
+        .btn:hover, .btn[aria-expanded=true] { background: color-mix(in srgb, currentColor 9%, transparent); }
+        .btn:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 60%, transparent); outline-offset: 2px; }
+        .btn svg { flex: none; width: 26px; height: 26px; }
+        .btn.compact { justify-content: center; padding: 0; }
+        .btn.compact .lbl { display: none; }
+        .pop {
+          position: fixed; z-index: 2147483001; display: none;
+          width: 400px; border: 0; border-radius: 18px; overflow: hidden;
+          box-shadow: 0 0 0 1px rgba(127,127,127,.22), 0 24px 60px -12px rgba(0,0,0,.35), 0 8px 20px -8px rgba(0,0,0,.2);
+          background: transparent; color-scheme: normal;
+          opacity: 0; transform: translateY(6px) scale(.985); transform-origin: left bottom;
+          transition: opacity .16s ease, transform .2s cubic-bezier(.2,.8,.3,1);
+        }
+        .pop.on { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) { .pop { transition: none; } }
+      </style>
+      <button class="btn" part="btn" aria-label="calm x settings" aria-expanded="false" title="calm x">
+        <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="13" cy="13" r="9.2"/>
+          <path d="M5.6 15.6h14.8M8.4 19h9.2"/>
+        </svg>
+        <span class="lbl">Calm</span>
+      </button>
+      <iframe class="pop" title="calm x settings"></iframe>`;
+    btn = sh.querySelector('.btn');
+    frame = sh.querySelector('.pop');
+    btn.addEventListener('click', (e) => { e.stopPropagation(); togglePanel(); });
+    root.append(host);
+  }
+
+  function togglePanel(force) {
+    open = force ?? !open;
+    btn.setAttribute('aria-expanded', open);
+    if (open) {
+      if (!frame.src) frame.src = chrome.runtime.getURL('panel.html?embed');
+      frame.style.display = 'block';
+      placeLauncher();
+      requestAnimationFrame(() => frame.classList.add('on'));
+    } else {
+      frame.classList.remove('on');
+      setTimeout(() => { if (!open) frame.style.display = 'none'; }, 180);
+    }
+  }
+
+  function findMenu() {
+    const home = [...document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')].find(a => !a.closest('main'));
+    if (!home) return null;
+    // Climb to the container holding the whole menu (several links/buttons)
+    let list = home.parentElement;
+    while (list && list.querySelectorAll('a[href], button').length < 6) list = list.parentElement;
+    if (!list) return null;
+    const items = [...list.querySelectorAll('a[href], button')].filter(e => {
+      const r = e.getBoundingClientRect();
+      const name = (e.getAttribute('aria-label') || e.textContent).trim();
+      // Menu items have an icon; skip the Post / compose button
+      return r.width > 30 && r.height > 30 && r.height < 80 && e.querySelector('svg')
+        && !/^(post|tweet|julkaise)$/i.test(name) && !/compose/.test(e.getAttribute('href') || '');
+    });
+    // The last menu-sized item ("More") that sits above the Post button
+    const homeR = home.getBoundingClientRect();
+    const sameColumn = items.filter(e => Math.abs(e.getBoundingClientRect().left - homeR.left) < 24);
+    const last = sameColumn.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).pop();
+    return last ? { home, last } : null;
+  }
+
+  function placeLauncher() {
+    if (!host || !host.isConnected) buildLauncher();
+    const m = findMenu();
+    const vh = innerHeight, vw = innerWidth;
+    let b;
+    if (m) {
+      const r = m.last.getBoundingClientRect();
+      const hr = m.home.getBoundingClientRect();
+      const label = m.home.querySelector('span, div:not(:has(svg))');
+      const cs = getComputedStyle(label || m.home);
+      btn.style.color = getComputedStyle(m.home).color;
+      btn.style.fontFamily = cs.fontFamily;
+      btn.style.fontSize = cs.fontSize;
+      const compact = hr.width < 120;
+      // Open up a slot under the last menu item so the Post button moves down instead of being covered
+      if (!m.last.classList.contains('calmx-more')) m.last.classList.add('calmx-more');
+      root.style.setProperty('--calmx-gap', Math.round(r.height + 8) + 'px');
+      btn.classList.toggle('compact', compact);
+      b = { left: r.left, top: r.bottom + 4, width: compact ? r.height : Math.max(r.width, 120), height: r.height };
+    } else {
+      btn.classList.add('compact');
+      btn.style.color = getComputedStyle(document.body).color;
+      b = { left: 16, top: vh - 66, width: 50, height: 50 };
+    }
+    Object.assign(btn.style, { display: 'flex', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+
+    if (open) {
+      const W = Math.min(400, vw - 24), H = Math.min(760, vh - 32);
+      let left = b.left + b.width + 12;
+      if (left + W > vw - 12) left = Math.max(12, vw - W - 12);
+      const top = Math.max(16, Math.min(b.top + b.height - H, vh - H - 16));
+      Object.assign(frame.style, { left: left + 'px', top: top + 'px', width: W + 'px', height: H + 'px' });
+    }
+  }
+
+  addEventListener('resize', () => host && placeLauncher());
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) togglePanel(false); });
+  addEventListener('mousedown', (e) => { if (open && !e.composedPath().includes(host)) togglePanel(false); }, true);
+  addEventListener('message', (e) => {
+    if (e.origin + '/' === chrome.runtime.getURL('') && e.data?.calmx === 'close') togglePanel(false);
+  });
+
+  // ---------------------------------------------------------------- peek
+  addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyM') root.classList.add('calmx-peek'); });
+  addEventListener('keyup', () => root.classList.remove('calmx-peek'));
+  addEventListener('blur', () => root.classList.remove('calmx-peek'));
+})();

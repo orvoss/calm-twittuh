@@ -1,0 +1,72 @@
+/* Theme layer. content.js sets on <html>:
+     data-calmx-theme, data-calmx-mode (light|dark), data-calmx-style (serif|sans|mono)
+     --c-light, --c-dark, --c-accent, --c-font, --c-display, --c-display-weight, --c-size
+   tokens.css maps X's own design tokens onto these. */
+
+:root[data-calmx-mode=light] { --c-bg: var(--c-light); --c-fg: var(--c-dark); }
+:root[data-calmx-mode=dark]  { --c-bg: var(--c-dark);  --c-fg: var(--c-light); }
+
+:root[data-calmx-mode],
+:root[data-calmx-mode] body { background: var(--c-bg) !important; color: var(--c-fg); }
+
+/* Everything takes the theme font except icons */
+:root[data-calmx-mode] body,
+/* :where() keeps this at low specificity so the heading rule below can override it */
+:root[data-calmx-mode] body :where(:not(svg, svg *, [data-icon], [data-icon] *, #calmx-root)) {
+  font-family: var(--c-font) !important;
+}
+:root[data-calmx-mode] body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+/* Display face for headings: profile names, page titles, sidebar card titles */
+:root[data-calmx-mode] h1,
+:root[data-calmx-mode] h2,
+:root[data-calmx-mode] h1 *,
+:root[data-calmx-mode] h2 * {
+  font-family: var(--c-display, var(--c-font)) !important;
+  font-weight: var(--c-display-weight, 650) !important;
+}
+:root[data-calmx-display-weight] h1 { font-size: 1.35em !important; letter-spacing: -0.01em; }
+:root[data-calmx-display-weight] h2 { font-size: 1.25em !important; letter-spacing: -0.005em; }
+
+:root[data-calmx-mode] ::selection { background: color-mix(in srgb, var(--c-accent) 28%, transparent); }
+
+/* Post text */
+:root[data-calmx-mode] article [lang]:not(html) { font-size: calc(1em * var(--c-size, 1)) !important; }
+
+/* ---------- serif: book-like reading ---------- */
+:root[data-calmx-style=serif] article [lang]:not(html) {
+  line-height: 1.5 !important;
+  letter-spacing: 0.003em;
+  font-feature-settings: "kern", "liga", "onum", "pnum";
+  hanging-punctuation: first;
+}
+:root[data-calmx-style=serif] body { font-feature-settings: "kern", "liga"; }
+:root[data-calmx-style=serif] time { font-style: italic; }
+
+/* ---------- sans: tight, quiet ---------- */
+:root[data-calmx-style=sans] body { letter-spacing: -0.008em; font-feature-settings: "kern", "ss01", "cv11"; }
+:root[data-calmx-style=sans] article [lang]:not(html) { line-height: 1.42 !important; }
+
+/* ---------- mono: dead simple ---------- */
+:root[data-calmx-style=mono] * { border-radius: 0 !important; box-shadow: none !important; }
+:root[data-calmx-style=mono] body { letter-spacing: -0.015em; font-feature-settings: "kern", "zero"; }
+:root[data-calmx-style=mono] article [lang]:not(html) { font-size: calc(0.94em * var(--c-size, 1)) !important; line-height: 1.55 !important; }
+:root[data-calmx-style=mono] [data-post-avatar] img { filter: grayscale(1); }
+:root[data-calmx-style=mono][data-calmx-mode=dark] [data-post-avatar] img { opacity: 0.85; }
+
+/* ---------- per-theme accents ---------- */
+:root[data-calmx-theme=swiss] h1, :root[data-calmx-theme=swiss] h2 { letter-spacing: -0.025em; }
+:root[data-calmx-theme=swiss] * { border-radius: 2px !important; }
+:root[data-calmx-theme=swiss] img[src*="profile_images"],
+:root[data-calmx-theme=swiss] [data-post-avatar] * { border-radius: 50% !important; }
+
+:root[data-calmx-theme=riso] img { filter: contrast(1.05) saturate(0.85); mix-blend-mode: multiply; }
+:root[data-calmx-theme=riso] [data-post-avatar] img { mix-blend-mode: normal; }
+
+:root[data-calmx-theme=gallery] h1, :root[data-calmx-theme=gallery] h2 { font-style: normal; }
+:root[data-calmx-theme=nocturne] h1, :root[data-calmx-theme=nocturne] h2 { font-style: italic; }
+:root[data-calmx-theme=moss] img, :root[data-calmx-theme=library] img { filter: sepia(0.08) saturate(0.92); }
