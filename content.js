@@ -342,13 +342,181 @@
     return { shell, leftbar, mainSlot, homeLink };
   }
 
-  let leftbarRO = null, observedLeftbar = null;
+  function lca(a, b, limit) {
+    if (!a || !b) return a || b || null;
+    if (a === b) return a;
+    if (a.contains(b)) return a;
+    if (b.contains(a)) return b;
+    const ancs = new Set();
+    for (let cur = a; cur && cur !== limit?.parentElement; cur = cur.parentElement) {
+      ancs.add(cur);
+      if (cur === limit) break;
+    }
+    for (let cur = b; cur && cur !== limit?.parentElement; cur = cur.parentElement) {
+      if (ancs.has(cur)) return cur;
+      if (cur === limit) break;
+    }
+    return null;
+  }
+
+  function findAccountSwitcher(scope) {
+    const rootEl = scope || document;
+    let acct = rootEl.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
+      || [...rootEl.querySelectorAll('button[aria-label*="Account" i], [role="button"][aria-label*="Account" i]')].find(b => !b.closest('main, [role="dialog"]'));
+    if (!acct) {
+      for (const img of rootEl.querySelectorAll('img[src*="profile_images"]')) {
+        if (img.closest('main, article, [role="dialog"], nav')) continue;
+        const btn = img.closest('button, [role="button"]');
+        if (btn && (scope || btn.getBoundingClientRect().top > innerHeight * 0.6)) { acct = btn; break; }
+      }
+    }
+    return acct || null;
+  }
+
+  const VBAR_CLASSES = [
+    'calmx-leftbar-vp',
+    'calmx-leftbar-vfill',
+    'calmx-leftbar-vscroll',
+    'calmx-leftbar-vitem',
+    'calmx-leftbar-vshrink',
+    'calmx-leftbar-vfirst',
+    'calmx-leftbar-vlast',
+    'calmx-leftbar-vspacer',
+    'calmx-leftbar-vacct',
+  ];
+
+  function syncClassSet(scope, cls, targets) {
+    const keep = targets instanceof Set ? targets : new Set(targets ? [targets] : []);
+    for (const el of scope.querySelectorAll('.' + cls)) {
+      if (!keep.has(el)) el.classList.remove(cls);
+    }
+    if (scope.classList.contains(cls) && !keep.has(scope)) scope.classList.remove(cls);
+    for (const el of keep) {
+      if (el && !el.classList.contains(cls)) el.classList.add(cls);
+    }
+  }
+
+  let leftbarRO = null, observedLeftbar = null, observedNavEl = null, vscrollEl = null;
+  const onVScroll = () => { if (host) requestAnimationFrame(placeLauncher); };
+
   function observeLeftbar(el) {
     if (!el || el === observedLeftbar || typeof ResizeObserver !== 'function') return;
     if (!leftbarRO) leftbarRO = new ResizeObserver(() => { if (host) requestAnimationFrame(placeLauncher); });
     if (observedLeftbar) leftbarRO.unobserve(observedLeftbar);
     observedLeftbar = el;
     leftbarRO.observe(el);
+  }
+
+  function observeVScroll(scrollEl, navEl) {
+    if (scrollEl !== vscrollEl) {
+      if (vscrollEl) vscrollEl.removeEventListener('scroll', onVScroll);
+      vscrollEl = scrollEl || null;
+      if (vscrollEl) vscrollEl.addEventListener('scroll', onVScroll, { passive: true });
+    }
+    if (navEl && navEl !== observedNavEl && typeof ResizeObserver === 'function') {
+      if (!leftbarRO) leftbarRO = new ResizeObserver(() => { if (host) requestAnimationFrame(placeLauncher); });
+      if (observedNavEl) leftbarRO.unobserve(observedNavEl);
+      observedNavEl = navEl;
+      leftbarRO.observe(navEl);
+    }
+  }
+
+  function tagLeftbarVertical(leftbar, homeLink) {
+    const clearAll = () => { for (const c of VBAR_CLASSES) syncClassSet(leftbar, c, null); };
+
+    // 1. Find the viewport-height pinned wrapper (fixed/sticky) holding homeLink
+    let vp = null;
+    for (let cur = homeLink.parentElement; cur && cur !== leftbar.parentElement; cur = cur.parentElement) {
+      const pos = getComputedStyle(cur).position;
+      if (pos === 'fixed' || pos === 'sticky') { vp = cur; break; }
+      if (cur === leftbar) break;
+    }
+    if (!vp) {
+      for (let cur = homeLink.parentElement; cur && cur !== leftbar; cur = cur.parentElement) {
+        const r = cur.getBoundingClientRect();
+        const mh = parseFloat(getComputedStyle(cur).minHeight);
+        if ((r.height >= innerHeight * 0.85 && r.height <= innerHeight * 1.08)
+          || (Number.isFinite(mh) && mh >= innerHeight * 0.85)) {
+          vp = cur;
+          break;
+        }
+      }
+    }
+    if (!vp) { clearAll(); return; }
+
+    // 2. Locate key landmarks inside vp
+    const acctBtn = findAccountSwitcher(leftbar);
+    const hasAcctInVp = !!(acctBtn && vp.contains(acctBtn));
+    const brandLogo = [...vp.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')]
+      .find(a => a !== homeLink && a.querySelector('svg') && a.textContent.trim() === '') || null;
+    const composeBtn = vp.querySelector('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], .calmx-side-compose')
+      || [...vp.querySelectorAll('a, button, [role="button"]')].find(b => /^(post|tweet|julkaise)$/i.test(b.textContent.trim()))
+      || null;
+    const navEl = homeLink.closest('nav');
+
+    // 3. Find the vertical flex/scroll container holding the nav stack (+ optional account slot)
+    let scrollContainer = null;
+    if (hasAcctInVp) {
+      scrollContainer = lca(homeLink, acctBtn, vp);
+    } else {
+      let navGroup = homeLink;
+      for (const node of [brandLogo, composeBtn, navEl]) {
+        if (node && vp.contains(node)) navGroup = lca(navGroup, node, vp) || navGroup;
+      }
+      if (navGroup === vp) {
+        scrollContainer = vp;
+      } else {
+        for (let cur = navGroup.parentElement; cur && cur !== vp.parentElement; cur = cur.parentElement) {
+          const cs = getComputedStyle(cur);
+          if (cs.overflowY === 'auto' || cs.overflowY === 'scroll' || /flex/.test(cs.display)) {
+            scrollContainer = cur;
+            break;
+          }
+          if (cur === vp) break;
+        }
+        if (!scrollContainer) scrollContainer = vp;
+      }
+    }
+    if (!scrollContainer) { clearAll(); return; }
+
+    // 4. Identify direct children of scrollContainer: nav slots, spacers, and optional account slot
+    const directChildren = [...scrollContainer.children];
+    const acctSlot = hasAcctInVp ? directChildren.find(c => c.contains(acctBtn)) || null : null;
+    const homeSlot = directChildren.find(c => c.contains(homeLink)) || null;
+    if (!homeSlot || homeSlot === acctSlot) { clearAll(); return; }
+
+    const navSlots = [];
+    const spacers = new Set();
+    for (const child of directChildren) {
+      if (child === acctSlot) continue;
+      const cs = getComputedStyle(child);
+      if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'absolute') continue;
+      const isEmpty = child.textContent.trim() === '' && !child.querySelector('svg, img, a, button, [role="button"]');
+      if (isEmpty) spacers.add(child);
+      else navSlots.push(child);
+    }
+    if (!navSlots.length) { clearAll(); return; }
+
+    // 5. Collect intermediate wrappers strictly between vp and scrollContainer
+    const fills = new Set();
+    for (let cur = scrollContainer.parentElement; cur && cur !== vp && cur !== leftbar.parentElement; cur = cur.parentElement) {
+      fills.add(cur);
+    }
+
+    const vitems = new Set(navSlots);
+    const vshrinks = new Set(navSlots.filter(el => !el.matches('a, button, [role="button"]')));
+
+    syncClassSet(leftbar, 'calmx-leftbar-vp', vp);
+    syncClassSet(leftbar, 'calmx-leftbar-vfill', fills);
+    syncClassSet(leftbar, 'calmx-leftbar-vscroll', scrollContainer);
+    syncClassSet(leftbar, 'calmx-leftbar-vitem', vitems);
+    syncClassSet(leftbar, 'calmx-leftbar-vshrink', vshrinks);
+    syncClassSet(leftbar, 'calmx-leftbar-vfirst', navSlots[0]);
+    syncClassSet(leftbar, 'calmx-leftbar-vlast', navSlots[navSlots.length - 1]);
+    syncClassSet(leftbar, 'calmx-leftbar-vspacer', spacers);
+    syncClassSet(leftbar, 'calmx-leftbar-vacct', acctSlot);
+
+    observeVScroll(scrollContainer, navSlots[0]);
   }
 
   function tagShellAndSidebar(main) {
@@ -404,6 +572,8 @@
         }
       }
     }
+
+    tagLeftbarVertical(leftbar, homeLink);
   }
 
   function scanLayout() {
@@ -525,15 +695,7 @@
 
     // 3. Minimal account switcher (avatar only at bottom left)
     if (L.minimalAccount) {
-      let acct = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
-        || [...document.querySelectorAll('button[aria-label*="Account" i], [role="button"][aria-label*="Account" i]')].find(b => !b.closest('main, [role="dialog"]'));
-      if (!acct) {
-        for (const img of document.querySelectorAll('img[src*="profile_images"]')) {
-          if (img.closest('main, article, [role="dialog"]')) continue;
-          const btn = img.closest('button, [role="button"]');
-          if (btn && btn.getBoundingClientRect().top > innerHeight * 0.6) { acct = btn; break; }
-        }
-      }
+      const acct = findAccountSwitcher();
       if (acct) {
         acct.classList.add('calmx-account-btn');
         const img = acct.querySelector('img[src*="profile_images"]') || acct.querySelector('img');
@@ -795,14 +957,18 @@
         || !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
       const compact = !labelVisible;
       // Open up a slot under the last menu item so the Post button moves down instead of being covered
-      if (!m.last.classList.contains('calmx-more')) m.last.classList.add('calmx-more');
-      root.style.setProperty('--calmx-gap', Math.round(r.height + 8) + 'px');
+      const addedMore = !m.last.classList.contains('calmx-more');
+      if (addedMore) m.last.classList.add('calmx-more');
+      const gap = Math.round(r.height + 8) + 'px';
+      const prevGap = root.style.getPropertyValue('--calmx-gap');
+      if (prevGap !== gap) root.style.setProperty('--calmx-gap', gap);
+      const rNow = (addedMore || prevGap !== gap) ? m.last.getBoundingClientRect() : r;
       btn.classList.toggle('compact', compact);
       b = {
-        left: r.left,
-        top: r.bottom + 4,
-        width: compact ? r.height : Math.min(Math.max(r.width, 116), 156),
-        height: r.height,
+        left: rNow.left,
+        top: rNow.bottom + 4,
+        width: compact ? rNow.height : Math.min(Math.max(rNow.width, 116), 156),
+        height: rNow.height,
       };
     } else {
       btn.classList.add('compact');
@@ -810,7 +976,8 @@
       b = { left: 16, top: vh - 66, width: 50, height: 50 };
     }
 
-    if (isCoveredByModal({ left: b.left, top: b.top, right: b.left + b.width, bottom: b.top + b.height, width: b.width, height: b.height }, m?.last)) {
+    if (b.top + b.height <= 0 || b.top >= vh
+      || isCoveredByModal({ left: b.left, top: b.top, right: b.left + b.width, bottom: b.top + b.height, width: b.width, height: b.height }, m?.last)) {
       btn.style.display = 'none';
       if (open) togglePanel(false);
       return;
