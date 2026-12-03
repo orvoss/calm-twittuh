@@ -349,23 +349,47 @@
     shell.classList.add('calmx-shell');
     mainSlot.classList.add('calmx-main-slot');
 
-    const labelEl = [...homeLink.querySelectorAll('span, div')].find(
+    // Uncap any centered ancestor of shell that restricts full-width layout
+    for (let anc = shell.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
+      const mw = parseFloat(getComputedStyle(anc).maxWidth);
+      if (Number.isFinite(mw) && mw >= 900 && mw <= 1500) anc.classList.add('calmx-shell-wrap');
+    }
+
+    const labelEl = [...homeLink.querySelectorAll('span, div, p')].find(
       e => e.children.length === 0 && e.textContent.trim().length > 0 && !e.closest('svg')
     );
-    const expanded = !!(labelEl && labelEl.getBoundingClientRect().width > 10);
+    const homeW = homeLink.getBoundingClientRect().width;
+    const expanded = homeW > 84 || !!(labelEl && labelEl.getBoundingClientRect().width > 10);
     leftbar.classList.toggle('calmx-leftbar', expanded);
     leftbar.classList.toggle('calmx-leftbar-compact', !expanded);
 
     if (expanded) {
-      // Constrain X's fixed ~275px inner sidebar wrappers so they match our compact sidebar width
-      for (const d of leftbar.querySelectorAll('div')) {
-        if (d.closest('a, button, [role="button"], nav')) continue;
-        if (d.classList.contains('calmx-leftbar-inner')) continue;
+      // Constrain every structural wrapper from homeLink up to leftbar (including fixed/sticky inner columns)
+      for (let cur = homeLink.parentElement; cur && cur !== leftbar; cur = cur.parentElement) {
+        cur.classList.add('calmx-leftbar-inner');
+        const cs = getComputedStyle(cur);
+        const w = parseFloat(cs.width);
+        const mw = parseFloat(cs.minWidth);
+        if (cs.position === 'fixed' || cs.position === 'sticky' || (Number.isFinite(w) && w >= 195 && w <= 360) || (Number.isFinite(mw) && mw >= 195 && mw <= 360)) {
+          cur.classList.add('calmx-leftbar-fixed');
+        }
+      }
+      // Also catch any sibling wrappers inside leftbar with X's fixed ~275px width
+      for (const d of leftbar.querySelectorAll('div, header, nav, aside')) {
+        if (d.closest('a, button, [role="button"]')) continue;
+        if (d.classList.contains('calmx-leftbar-fixed')) continue;
         const cs = getComputedStyle(d);
         const w = parseFloat(cs.width);
         const mw = parseFloat(cs.minWidth);
-        if ((Number.isFinite(w) && w >= 240 && w <= 320) || (Number.isFinite(mw) && mw >= 240 && mw <= 320)) {
-          d.classList.add('calmx-leftbar-inner');
+        if ((Number.isFinite(w) && w >= 195 && w <= 360) || (Number.isFinite(mw) && mw >= 195 && mw <= 360)) {
+          d.classList.add('calmx-leftbar-inner', 'calmx-leftbar-fixed');
+        }
+      }
+      // Tag the sidebar Post/Tweet button independently of classicTwitter so its width always matches the compact sidebar
+      for (const b of leftbar.querySelectorAll('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], a, button, [role="button"]')) {
+        if (b.matches('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"]')
+          || /^(post|tweet|julkaise)$/i.test(b.textContent.trim())) {
+          b.classList.add('calmx-side-compose');
         }
       }
     }
@@ -425,9 +449,13 @@
         if (comp && comp !== scope && submit) {
           comp.classList.add('calmx-composer');
           // Expand any narrow-capped ancestor between comp and scope
+          const scopeW = scope.getBoundingClientRect().width;
           let pAnc = comp.parentElement;
           while (pAnc && pAnc !== scope) {
-            if (isNarrowCap(pAnc, 460, 660)) pAnc.classList.add('calmx-w-expand');
+            const pW = pAnc.getBoundingClientRect().width;
+            if (isNarrowCap(pAnc, 460, 660) || (scopeW > 700 && pW >= 420 && pW < scopeW - 40)) {
+              pAnc.classList.add('calmx-w-expand');
+            }
             pAnc = pAnc.parentElement;
           }
           // Climb from submit to the toolbar row that holds both the icon buttons and the submit button
@@ -659,6 +687,31 @@
     return last ? { home, last } : null;
   }
 
+  const MEDIA_MODAL_ROUTE = /\/(photo|video|media)\/\d+(\/|$)|\/i\/display(\/|$)/;
+
+  function isCoveredByModal(rect, menuNode) {
+    if (MEDIA_MODAL_ROUTE.test(location.pathname)) return true;
+    const vw = innerWidth, vh = innerHeight;
+    for (const dlg of document.querySelectorAll('[role="dialog"], [aria-modal="true"]')) {
+      const dr = dlg.getBoundingClientRect();
+      if (dr.width < 100 || dr.height < 100) continue;
+      const coversViewport = dr.width >= vw * 0.75 && dr.height >= vh * 0.75;
+      const overlapsBtn = rect.left < dr.right && rect.right > dr.left && rect.top < dr.bottom && rect.bottom > dr.top;
+      if (coversViewport || overlapsBtn) return true;
+    }
+    if (menuNode && typeof document.elementsFromPoint === 'function') {
+      const cx = Math.max(0, Math.min(vw - 1, rect.left + Math.min(24, rect.width / 2)));
+      const cy = Math.max(0, Math.min(vh - 1, rect.top + rect.height / 2));
+      const top = document.elementsFromPoint(cx, cy).find(el => el !== host && !host.contains(el));
+      if (top) {
+        if (top.closest('[role="dialog"], [aria-modal="true"]')) return true;
+        const layers = document.getElementById('layers');
+        if (layers && layers.contains(top) && !layers.contains(menuNode)) return true;
+      }
+    }
+    return false;
+  }
+
   function placeLauncher() {
     if (!host || !host.isConnected) buildLauncher();
     const m = findMenu();
@@ -666,26 +719,38 @@
     let b;
     if (m) {
       const r = m.last.getBoundingClientRect();
-      const hr = m.home.getBoundingClientRect();
-      const label = [...m.home.querySelectorAll('span, div')].find(
+      const label = [...m.home.querySelectorAll('span, div, p')].find(
         e => e.children.length === 0 && e.textContent.trim().length > 0 && !e.closest('svg')
       ) || m.home.querySelector('span, div:not(:has(svg))');
       const cs = getComputedStyle(label || m.home);
       btn.style.color = getComputedStyle(m.home).color;
       btn.style.fontFamily = cs.fontFamily;
       btn.style.fontSize = cs.fontSize;
-      const labelVisible = !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
+      const labelVisible = m.home.getBoundingClientRect().width > 84
+        || !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
       const compact = !labelVisible;
       // Open up a slot under the last menu item so the Post button moves down instead of being covered
       if (!m.last.classList.contains('calmx-more')) m.last.classList.add('calmx-more');
       root.style.setProperty('--calmx-gap', Math.round(r.height + 8) + 'px');
       btn.classList.toggle('compact', compact);
-      b = { left: r.left, top: r.bottom + 4, width: compact ? r.height : Math.max(r.width, 120), height: r.height };
+      b = {
+        left: r.left,
+        top: r.bottom + 4,
+        width: compact ? r.height : Math.min(Math.max(r.width, 116), 156),
+        height: r.height,
+      };
     } else {
       btn.classList.add('compact');
       btn.style.color = getComputedStyle(document.body).color;
       b = { left: 16, top: vh - 66, width: 50, height: 50 };
     }
+
+    if (isCoveredByModal({ left: b.left, top: b.top, right: b.left + b.width, bottom: b.top + b.height, width: b.width, height: b.height }, m?.last)) {
+      btn.style.display = 'none';
+      if (open) togglePanel(false);
+      return;
+    }
+
     Object.assign(btn.style, { display: 'flex', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
 
     if (open) {
@@ -701,7 +766,19 @@
     scanLayout();
     if (host) placeLauncher();
   });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) togglePanel(false); });
+  addEventListener('popstate', () => {
+    scanLayout();
+    if (host) requestAnimationFrame(placeLauncher);
+  });
+  addEventListener('click', () => {
+    if (host) requestAnimationFrame(placeLauncher);
+  }, true);
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (open) togglePanel(false);
+      else if (host) requestAnimationFrame(placeLauncher);
+    }
+  });
   addEventListener('mousedown', (e) => { if (open && !e.composedPath().includes(host)) togglePanel(false); }, true);
   addEventListener('message', (e) => {
     if (e.origin + '/' === chrome.runtime.getURL('') && e.data?.calmx === 'close') togglePanel(false);

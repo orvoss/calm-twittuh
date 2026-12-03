@@ -25,8 +25,8 @@ globalThis.CALMX = {
       ads: true, verified: false, focus: false, followingFirst: false,
     },
     layout: {
-      wide: false,            // wide centered timeline, no right sidebar, aligned composer & bars
-      width: 860,             // column width in px (680-1100)
+      wide: true,             // wide centered timeline, no right sidebar, aligned composer & bars
+      width: 860,             // column width in px (640-1100)
       classicTwitter: false,  // classic blue bird logo, "Tweet" buttons, Twitter blue accents
       minimalAccount: false,  // bottom-left account switcher shows avatar only
     },
