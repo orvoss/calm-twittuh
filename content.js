@@ -56,7 +56,11 @@
     else root.style.removeProperty('--x-font-scale');
 
     fixTitle();
-    if (document.body) { scan(document.body); scanLayout(); }
+    if (document.body) {
+      scan(document.body);
+      scanLayout();
+      if (host) requestAnimationFrame(placeLauncher);
+    }
   }
 
   // ---------------------------------------------------------------- metrics
@@ -304,94 +308,160 @@
     }
   }
 
+  function findHomeNavLink() {
+    const homeLinks = [...document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')]
+      .filter(a => !a.closest('main'));
+    return homeLinks.find(a => a.textContent.trim().length > 0)
+      || homeLinks.find(a => !a.classList.contains('calmx-brand-logo') && /home/i.test(a.getAttribute('aria-label') || ''))
+      || homeLinks[homeLinks.length - 1]
+      || null;
+  }
+
+  function findShell(main) {
+    const homeLink = findHomeNavLink();
+    if (!homeLink) return null;
+    const mainAncs = new Set();
+    for (let cur = main.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      mainAncs.add(cur);
+    }
+    let leftbar = homeLink;
+    let shell = null;
+    while (leftbar.parentElement && leftbar.parentElement !== document.body) {
+      if (mainAncs.has(leftbar.parentElement)) {
+        shell = leftbar.parentElement;
+        break;
+      }
+      leftbar = leftbar.parentElement;
+    }
+    if (!shell) return null;
+    let mainSlot = main;
+    while (mainSlot.parentElement && mainSlot.parentElement !== shell) {
+      mainSlot = mainSlot.parentElement;
+    }
+    if (leftbar === mainSlot) return null;
+    return { shell, leftbar, mainSlot, homeLink };
+  }
+
+  function tagShellAndSidebar(main) {
+    const found = findShell(main);
+    if (!found) return;
+    const { shell, leftbar, mainSlot, homeLink } = found;
+    shell.classList.add('calmx-shell');
+    mainSlot.classList.add('calmx-main-slot');
+
+    const labelEl = [...homeLink.querySelectorAll('span, div')].find(
+      e => e.children.length === 0 && e.textContent.trim().length > 0 && !e.closest('svg')
+    );
+    const expanded = !!(labelEl && labelEl.getBoundingClientRect().width > 10);
+    leftbar.classList.toggle('calmx-leftbar', expanded);
+    leftbar.classList.toggle('calmx-leftbar-compact', !expanded);
+
+    if (expanded) {
+      // Constrain X's fixed ~275px inner sidebar wrappers so they match our compact sidebar width
+      for (const d of leftbar.querySelectorAll('div')) {
+        if (d.closest('a, button, [role="button"], nav')) continue;
+        if (d.classList.contains('calmx-leftbar-inner')) continue;
+        const cs = getComputedStyle(d);
+        const w = parseFloat(cs.width);
+        const mw = parseFloat(cs.minWidth);
+        if ((Number.isFinite(w) && w >= 240 && w <= 320) || (Number.isFinite(mw) && mw >= 240 && mw <= 320)) {
+          d.classList.add('calmx-leftbar-inner');
+        }
+      }
+    }
+  }
+
   function scanLayout() {
     updateRoute();
     const L = S.layout || {};
+    const split = SPLIT_ROUTE.test(location.pathname);
 
     // Always tag classic sidebarColumn fallback so Focus / Wide both hide it
     const sc = document.querySelector('[data-testid="sidebarColumn"]');
     if (sc) sc.classList.add('calmx-rightbar');
 
+    const main = document.querySelector('main');
+    // Tag outer flex shell & left sidebar for both Wide timeline and Focus mode
+    if (main && !split && (L.wide || S.ui?.focus)) {
+      tagShellAndSidebar(main);
+    }
+
     // 1. Wide timeline layout
-    if (L.wide && !SPLIT_ROUTE.test(location.pathname)) {
-      const main = document.querySelector('main');
-      if (main) {
-        // Tag the flex shell and left sidebar sibling so [leftbar + main] center together with no dead gap
-        if (main.parentElement) {
-          main.parentElement.classList.add('calmx-shell');
-          const homeLink = [...document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')].find(a => !a.closest('main'));
-          if (homeLink) {
-            let leftbar = homeLink;
-            while (leftbar.parentElement && leftbar.parentElement !== main.parentElement) leftbar = leftbar.parentElement;
-            if (leftbar.parentElement === main.parentElement && leftbar !== main) leftbar.classList.add('calmx-leftbar');
+    if (L.wide && !split && main) {
+      let primary = main.querySelector('[data-testid="primaryColumn"]');
+      if (!primary) {
+        const anchor = main.querySelector('[role="tablist"], article');
+        if (anchor) {
+          let cur = anchor.parentElement;
+          while (cur && cur !== main) {
+            const mw = parseFloat(getComputedStyle(cur).maxWidth);
+            if (Number.isFinite(mw) && mw >= 520 && mw <= 680) primary = cur;
+            cur = cur.parentElement;
           }
         }
+      }
+      if (primary) primary.classList.add('calmx-primary-col');
 
-        let primary = main.querySelector('[data-testid="primaryColumn"]');
-        if (!primary) {
-          const anchor = main.querySelector('[role="tablist"], article');
-          if (anchor) {
-            let cur = anchor.parentElement;
-            while (cur && cur !== main) {
-              const mw = parseFloat(getComputedStyle(cur).maxWidth);
-              if (Number.isFinite(mw) && mw >= 520 && mw <= 680) primary = cur;
-              cur = cur.parentElement;
+      // Expand any width-capped structural wrappers inside main (never modals/dialogs)
+      const scope = primary || main;
+      for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
+        if (el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
+        if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
+      }
+
+      // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
+      const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
+      if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
+        let comp = box.parentElement;
+        let submit = null;
+        while (comp && comp !== scope) {
+          submit = comp.querySelector('[data-testid="tweetButtonInline"]')
+            || [...comp.querySelectorAll('button, [role="button"]')].find(
+              b => /^(post|tweet|reply)$/i.test(b.textContent.trim())
+            );
+          if (submit) break;
+          comp = comp.parentElement;
+        }
+        if (comp && comp !== scope && submit) {
+          comp.classList.add('calmx-composer');
+          // Expand any narrow-capped ancestor between comp and scope
+          let pAnc = comp.parentElement;
+          while (pAnc && pAnc !== scope) {
+            if (isNarrowCap(pAnc, 460, 660)) pAnc.classList.add('calmx-w-expand');
+            pAnc = pAnc.parentElement;
+          }
+          // Climb from submit to the toolbar row that holds both the icon buttons and the submit button
+          let bar = submit.parentElement;
+          while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
+          if (bar && bar !== comp) {
+            bar.classList.add('calmx-composer-bar');
+            // Tag the direct child of bar containing submit so margin-left: auto pushes it flush right
+            let submitSlot = submit;
+            while (submitSlot.parentElement && submitSlot.parentElement !== bar) submitSlot = submitSlot.parentElement;
+            if (submitSlot.parentElement === bar) submitSlot.classList.add('calmx-composer-submit');
+            // Expand every ancestor between bar and comp so nothing caps the toolbar width
+            let anc = bar.parentElement;
+            while (anc && anc !== comp) {
+              anc.classList.add('calmx-composer-inner');
+              anc = anc.parentElement;
             }
           }
-        }
-        if (primary) primary.classList.add('calmx-primary-col');
-
-        // Expand any width-capped structural wrappers inside main (never modals/dialogs)
-        const scope = primary || main;
-        for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
-          if (el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
-          if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
-        }
-
-        // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
-        const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
-        if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
-          let comp = box.parentElement;
-          let submit = null;
-          while (comp && comp !== scope) {
-            submit = comp.querySelector('[data-testid="tweetButtonInline"]')
-              || [...comp.querySelectorAll('button, [role="button"]')].find(
-                b => /^(post|tweet|reply)$/i.test(b.textContent.trim())
-              );
-            if (submit) break;
-            comp = comp.parentElement;
-          }
-          if (comp && comp !== scope && submit) {
-            comp.classList.add('calmx-composer');
-            // Climb from submit to the toolbar row that holds both the icon buttons and the submit button
-            let bar = submit.parentElement;
-            while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
-            if (bar && bar !== comp) {
-              bar.classList.add('calmx-composer-bar');
-              // Expand every ancestor between bar and comp so nothing caps the toolbar width
-              let anc = bar.parentElement;
-              while (anc && anc !== comp) {
-                anc.classList.add('calmx-composer-inner');
-                anc = anc.parentElement;
-              }
-            }
-            // Also expand ancestors of the textbox up to comp
-            let tAnc = box.parentElement;
-            while (tAnc && tAnc !== comp) {
-              tAnc.classList.add('calmx-composer-inner');
-              tAnc = tAnc.parentElement;
-            }
+          // Also expand ancestors of the textbox up to comp
+          let tAnc = box.parentElement;
+          while (tAnc && tAnc !== comp) {
+            tAnc.classList.add('calmx-composer-inner');
+            tAnc = tAnc.parentElement;
           }
         }
+      }
 
-        // Media wrappers inside tweets that X caps at ~510-600px
-        for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
-          art.classList.add('calmx-w-checked');
-          for (const d of art.querySelectorAll('div')) {
-            if (d.closest('[data-post-avatar]')) continue;
-            if (!d.querySelector('img, video')) continue;
-            if (isNarrowCap(d, 480, 640)) d.classList.add('calmx-w-media');
-          }
+      // Media wrappers inside tweets that X caps at ~510-600px
+      for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
+        art.classList.add('calmx-w-checked');
+        for (const d of art.querySelectorAll('div')) {
+          if (d.closest('[data-post-avatar]')) continue;
+          if (!d.querySelector('img, video')) continue;
+          if (isNarrowCap(d, 480, 640)) d.classList.add('calmx-w-media');
         }
       }
     }
@@ -406,9 +476,9 @@
       for (const b of document.querySelectorAll('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], [data-testid="tweetButtonInline"], [data-testid="tweetButton"]')) {
         tagPostLabel(b);
       }
-      const comp = document.querySelector('.calmx-composer');
-      if (comp) {
-        for (const b of comp.querySelectorAll('button, [role="button"]')) {
+      if (main) {
+        for (const b of main.querySelectorAll('button, [role="button"]')) {
+          if (b.closest('article')) continue;
           if (/^(post|tweet)$/i.test(b.textContent.trim())) tagPostLabel(b);
         }
       }
@@ -416,7 +486,8 @@
 
     // 3. Minimal account switcher (avatar only at bottom left)
     if (L.minimalAccount) {
-      let acct = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+      let acct = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
+        || [...document.querySelectorAll('button[aria-label*="Account" i], [role="button"][aria-label*="Account" i]')].find(b => !b.closest('main, [role="dialog"]'));
       if (!acct) {
         for (const img of document.querySelectorAll('img[src*="profile_images"]')) {
           if (img.closest('main, article, [role="dialog"]')) continue;
@@ -426,7 +497,7 @@
       }
       if (acct) {
         acct.classList.add('calmx-account-btn');
-        const img = acct.querySelector('img[src*="profile_images"]');
+        const img = acct.querySelector('img[src*="profile_images"]') || acct.querySelector('img');
         if (img) {
           // Climb to the highest avatar-only wrapper (no text and no svg) inside acct
           let av = img;
@@ -438,8 +509,13 @@
           ) {
             av = av.parentElement;
           }
-          av.classList.add('calmx-account-avatar');
-          if (av.parentElement) av.parentElement.classList.add('calmx-account-row');
+          // Walk from av up to acct, marking the kept path at every level so name, @handle, and "..." all hide
+          let cur = av;
+          while (cur && cur !== acct) {
+            cur.classList.add('calmx-account-keep');
+            if (cur.parentElement) cur.parentElement.classList.add('calmx-account-row');
+            cur = cur.parentElement;
+          }
         }
       }
     }
@@ -562,13 +638,14 @@
   }
 
   function findMenu() {
-    const home = [...document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')].find(a => !a.closest('main'));
+    const home = findHomeNavLink();
     if (!home) return null;
     // Climb to the container holding the whole menu (several links/buttons)
     let list = home.parentElement;
     while (list && list.querySelectorAll('a[href], button').length < 6) list = list.parentElement;
     if (!list) return null;
     const items = [...list.querySelectorAll('a[href], button')].filter(e => {
+      if (e.classList.contains('calmx-brand-logo')) return false;
       const r = e.getBoundingClientRect();
       const name = (e.getAttribute('aria-label') || e.textContent).trim();
       // Menu items have an icon; skip the Post / compose button
@@ -620,7 +697,10 @@
     }
   }
 
-  addEventListener('resize', () => host && placeLauncher());
+  addEventListener('resize', () => {
+    scanLayout();
+    if (host) placeLauncher();
+  });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) togglePanel(false); });
   addEventListener('mousedown', (e) => { if (open && !e.composedPath().includes(host)) togglePanel(false); }, true);
   addEventListener('message', (e) => {
