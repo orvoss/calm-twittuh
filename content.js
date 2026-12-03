@@ -8,14 +8,25 @@
   let S = DEFAULTS;
 
   // ---------------------------------------------------------------- settings → <html>
+  const SPLIT_ROUTE = /^\/(messages|i\/chat|chat|settings)(\/|$)/;
+  function updateRoute() {
+    if (SPLIT_ROUTE.test(location.pathname)) root.dataset.calmxRoute = 'split';
+    else delete root.dataset.calmxRoute;
+  }
+
   function apply() {
     const cls = [];
     for (const [k, on] of Object.entries(S.metrics)) if (on) cls.push('calmx-h-' + k);
     for (const [k, on] of Object.entries(S.ui)) if (on) cls.push('calmx-u-' + k);
+    for (const [k, on] of Object.entries(S.layout || {})) if (typeof on === 'boolean' && on) cls.push('calmx-l-' + k);
     for (const [k, on] of Object.entries(S.nav)) if (on) cls.push('calmx-n-' + k);
     for (const [k, on] of Object.entries(S.notifPage)) if (on && k !== 'mentionsFirst') cls.push('calmx-nf-' + k);
-    const keep = [...root.classList].filter(c => !/^calmx-[hunf]+-/.test(c));
+    const keep = [...root.classList].filter(c => !/^calmx-[hunfl]+-/.test(c));
     root.className = [...keep, ...cls].join(' ');
+
+    const colW = Math.max(640, Math.min(1200, Number(S.layout?.width) || 860));
+    root.style.setProperty('--calmx-col-width', colW + 'px');
+    updateRoute();
 
     root.dataset.calmxBell = S.bell.mode;
     root.dataset.calmxDot = S.bell.dotTone;
@@ -45,7 +56,7 @@
     else root.style.removeProperty('--x-font-scale');
 
     fixTitle();
-    if (document.body) scan(document.body);
+    if (document.body) { scan(document.body); scanLayout(); }
   }
 
   // ---------------------------------------------------------------- metrics
@@ -272,6 +283,141 @@
     if (tab.getAttribute('aria-selected') !== 'true') tab.click();
   }
 
+  // ---------------------------------------------------------------- layout (wide & classic Twitter UI)
+  function isNarrowCap(el, minPx, maxPx) {
+    if (!el || el.classList.contains('calmx-w-expand') || el.classList.contains('calmx-w-media')) return false;
+    const mw = parseFloat(getComputedStyle(el).maxWidth);
+    return Number.isFinite(mw) && mw >= minPx && mw <= maxPx;
+  }
+
+  function tagPostLabel(btn) {
+    btn.classList.add('calmx-tweet-btn');
+    const txt = btn.textContent.trim();
+    if (/^post$/i.test(txt)) {
+      // Find the innermost span/div holding the "Post" label so React's text node stays intact
+      const leaf = [...btn.querySelectorAll('span, div')].find(
+        e => e.children.length === 0 && /^post$/i.test(e.textContent.trim())
+      );
+      if (leaf) leaf.classList.add('calmx-post-to-tweet');
+    } else {
+      for (const old of btn.querySelectorAll('.calmx-post-to-tweet')) old.classList.remove('calmx-post-to-tweet');
+    }
+  }
+
+  function scanLayout() {
+    updateRoute();
+    const L = S.layout || {};
+
+    // Always tag classic sidebarColumn fallback so Focus / Wide both hide it
+    const sc = document.querySelector('[data-testid="sidebarColumn"]');
+    if (sc) sc.classList.add('calmx-rightbar');
+
+    // 1. Wide timeline layout
+    if (L.wide && !SPLIT_ROUTE.test(location.pathname)) {
+      const main = document.querySelector('main');
+      if (main) {
+        let primary = main.querySelector('[data-testid="primaryColumn"]');
+        if (!primary) {
+          const anchor = main.querySelector('[role="tablist"], article');
+          if (anchor) {
+            let cur = anchor.parentElement;
+            while (cur && cur !== main) {
+              const mw = parseFloat(getComputedStyle(cur).maxWidth);
+              if (Number.isFinite(mw) && mw >= 520 && mw <= 680) primary = cur;
+              cur = cur.parentElement;
+            }
+          }
+        }
+        if (primary) primary.classList.add('calmx-primary-col');
+
+        // Expand any width-capped structural wrappers inside main (never modals/dialogs)
+        const scope = primary || main;
+        for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
+          if (el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
+          if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
+        }
+
+        // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
+        const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"]');
+        if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
+          let comp = box.parentElement;
+          while (comp && comp !== scope) {
+            if (comp.querySelector('[data-testid="tweetButtonInline"], button[type="button"], [role="button"]')) {
+              const hasSubmit = [...comp.querySelectorAll('button, [role="button"]')].some(
+                b => /^(post|tweet|reply)$/i.test(b.textContent.trim()) || b.matches('[data-testid="tweetButtonInline"]')
+              );
+              if (hasSubmit) break;
+            }
+            comp = comp.parentElement;
+          }
+          if (comp && comp !== scope) {
+            comp.classList.add('calmx-composer');
+            for (const d of comp.querySelectorAll('div')) {
+              if (isNarrowCap(d, 400, 660)) d.classList.add('calmx-composer-inner');
+            }
+            const submit = comp.querySelector('[data-testid="tweetButtonInline"]')
+              || [...comp.querySelectorAll('button, [role="button"]')].find(b => /^(post|tweet|reply)$/i.test(b.textContent.trim()));
+            if (submit) {
+              let bar = submit.parentElement;
+              while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
+              if (bar && bar !== comp) bar.classList.add('calmx-composer-bar');
+            }
+          }
+        }
+
+        // Media wrappers inside tweets that X caps at ~510-600px
+        for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
+          art.classList.add('calmx-w-checked');
+          for (const d of art.querySelectorAll('div')) {
+            if (d.closest('[data-post-avatar]')) continue;
+            if (!d.querySelector('img, video')) continue;
+            if (isNarrowCap(d, 480, 640)) d.classList.add('calmx-w-media');
+          }
+        }
+      }
+    }
+
+    // 2. Classic Twitter look (blue bird logo, blue "Tweet" buttons, classic blue accents)
+    if (L.classicTwitter) {
+      for (const a of document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')) {
+        if (a.closest('main')) continue;
+        // Brand logo has an svg and no visible nav text label (distinct from the "Home" nav item)
+        if (a.querySelector('svg') && a.textContent.trim() === '') a.classList.add('calmx-brand-logo');
+      }
+      for (const b of document.querySelectorAll('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], [data-testid="tweetButtonInline"], [data-testid="tweetButton"]')) {
+        tagPostLabel(b);
+      }
+      const comp = document.querySelector('.calmx-composer');
+      if (comp) {
+        for (const b of comp.querySelectorAll('button, [role="button"]')) {
+          if (/^(post|tweet)$/i.test(b.textContent.trim())) tagPostLabel(b);
+        }
+      }
+    }
+
+    // 3. Minimal account switcher (avatar only at bottom left)
+    if (L.minimalAccount) {
+      let acct = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+      if (!acct) {
+        const imgs = document.querySelectorAll('img[src*="profile_images"]');
+        for (const img of imgs) {
+          if (img.closest('main, article, [role="dialog"]')) continue;
+          const btn = img.closest('button, [role="button"]');
+          if (btn && btn.getBoundingClientRect().top > innerHeight * 0.65) { acct = btn; break; }
+        }
+      }
+      if (acct) {
+        acct.classList.add('calmx-account-btn');
+        const img = acct.querySelector('img[src*="profile_images"]');
+        if (img) {
+          let av = img;
+          while (av.parentElement && av.parentElement !== acct) av = av.parentElement;
+          if (av.parentElement === acct) av.classList.add('calmx-account-avatar');
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- scanning
   function scan(rootNode) {
     if (rootNode.nodeType === Node.TEXT_NODE) checkText(rootNode);
@@ -290,7 +436,7 @@
     const now = performance.now();
     if (now - lastGlobal > 250) {
       lastGlobal = now;
-      fixTitle(); scanLinks(); scanInterface(); autoTabs(); if (document.body) placeLauncher();
+      fixTitle(); scanLinks(); scanInterface(); scanLayout(); autoTabs(); if (document.body) placeLauncher();
     } else if (!queued) { queued = true; setTimeout(flush, 260); }
   }
   function queue(n) {
@@ -422,7 +568,8 @@
       btn.style.color = getComputedStyle(m.home).color;
       btn.style.fontFamily = cs.fontFamily;
       btn.style.fontSize = cs.fontSize;
-      const compact = hr.width < 120;
+      const labelVisible = label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10;
+      const compact = !labelVisible && hr.width < 120;
       // Open up a slot under the last menu item so the Post button moves down instead of being covered
       if (!m.last.classList.contains('calmx-more')) m.last.classList.add('calmx-more');
       root.style.setProperty('--calmx-gap', Math.round(r.height + 8) + 'px');
