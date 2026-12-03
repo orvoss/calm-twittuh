@@ -135,6 +135,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] 
   min-width: 0 !important;
   margin-inline: 0 !important;
   border-inline: 1px solid var(--calmx-col-border) !important;
+  box-sizing: border-box !important;
 }
 
 /* Expand width-capped structural wrappers inside the primary column */
@@ -152,12 +153,11 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] 
   -webkit-backdrop-filter: blur(14px);
 }
 
-/* Composer: remove narrow inner caps so toolbar icons sit left and Post/Tweet sits flush right */
+/* Composer: remove narrow inner caps while preserving X's native padding & alignment */
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
   width: 100% !important;
   max-width: none !important;
-  padding-inline: 16px !important;
-  padding-block: 12px 14px !important;
+  min-width: 0 !important;
   box-sizing: border-box !important;
 }
 
@@ -166,6 +166,14 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-inner {
   max-width: none !important;
   min-width: 0 !important;
   flex-basis: auto !important;
+  box-sizing: border-box !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-flex {
+  flex: 1 1 0% !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
   box-sizing: border-box !important;
 }
 
@@ -181,42 +189,37 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar .calmx-com
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar .calmx-tweet-btn,
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar [data-testid="tweetButtonInline"] {
   margin-left: auto !important;
+  flex-shrink: 0 !important;
 }
 
-/* Tweets: breathing room, clean full-width action bar & media framing */
+/* Tweets: keep X's native padding so thread connector lines & vertical rhythm stay intact */
 html.calmx-l-wide:not([data-calmx-route="split"]) article {
-  padding-inline: 16px !important;
-  padding-block: 14px !important;
   transition: background-color 0.15s ease;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) article [lang]:not(html) {
-  line-height: 1.48 !important;
-}
-
-/* Engagement bar: span full tweet body width instead of bunching at ~500px */
-html.calmx-l-wide:not([data-calmx-route="split"]) article [role="group"] {
+/* Engagement bar: span full tweet body width without forcing extra vertical offset */
+html.calmx-l-wide:not([data-calmx-route="split"]) article [role="group"]:has(
+  [data-testid="reply"],
+  [data-testid="retweet"],
+  [data-testid="unretweet"],
+  [data-testid="like"],
+  [data-testid="unlike"],
+  [data-engagement-action],
+  button[aria-label*="Repl" i],
+  button[aria-label*="Like" i]
+) {
   max-width: none !important;
   width: 100% !important;
   justify-content: space-between !important;
-  margin-top: 10px !important;
 }
 
-/* Media & cards: fill column cleanly without gigantic portrait heights */
+/* Media & cards: let containers fill wide column while preserving X's native framing & aspect fill */
 html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media,
 html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"],
 html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="card.wrapper"],
 html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="videoComponent"],
 html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="quoteTweet"] {
   max-width: 100% !important;
-  border-radius: 14px !important;
-}
-
-html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media img,
-html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media video,
-html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"] img,
-html.calmx-l-wide:not([data-calmx-route="split"]) article video {
-  max-height: 540px !important;
 }
 
 /* Focus mode (without Wide timeline): same 3-track grid around X's native 990px column */
@@ -422,10 +425,6 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-primary-col,
   html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] {
     border-inline: 0 !important;
-  }
-  html.calmx-l-wide:not([data-calmx-route="split"]) article,
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
-    padding-inline: 14px !important;
   }
 }
 
