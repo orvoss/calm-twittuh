@@ -246,6 +246,18 @@ html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-lef
   box-sizing: border-box !important;
 }
 
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar-compact {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin-inline: 0 !important;
+}
+
 html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
   min-width: 0 !important;
   max-width: 100% !important;
@@ -289,6 +301,87 @@ html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-mai
 html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) main {
   min-width: 0 !important;
   margin-inline: 0 !important;
+}
+
+/* Vertically center the left nav stack (logo, nav links, Calm, Tweet) inside the left column,
+   keeping the account switcher anchored at the bottom and falling back to top-aligned scrolling
+   on short viewports. */
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
+  align-self: start !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfill {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll:not(.calmx-leftbar-vp) {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll,
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll {
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  justify-content: flex-start !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  scrollbar-width: none !important;
+  box-sizing: border-box !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll::-webkit-scrollbar,
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll::-webkit-scrollbar {
+  display: none !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vp,
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vitem {
+  flex-grow: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vshrink {
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfirst {
+  margin-top: auto !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vlast {
+  margin-bottom: auto !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vspacer {
+  flex: 0 0 0px !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vacct {
+  flex-grow: 0 !important;
+  flex-shrink: 0 !important;
+  margin-top: 0 !important;
+  padding-top: 12px !important;
 }
 
 /* Responsive collapse for narrower viewports */
