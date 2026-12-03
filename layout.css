@@ -1,0 +1,225 @@
+/* Wide & Classic Twitter UI options.
+   Activated by classes on <html>:
+     calmx-l-wide            wide centered timeline, no right sidebar, aligned composer & bars
+     calmx-l-classicTwitter  classic blue Twitter bird, "Tweet" buttons, Twitter blue accents
+     calmx-l-minimalAccount  bottom-left account switcher shows avatar only
+   Column width is controlled by --calmx-col-width (default 860px). */
+
+:root {
+  --calmx-col-width: 860px;
+  --calmx-col-border: var(--x-border-divider, rgba(255, 255, 255, 0.12));
+  --calmx-twitter-blue: #1d9bf0;
+  --calmx-twitter-blue-hover: #1a8cd8;
+}
+
+/* ---------- Wide timeline ---------- */
+
+/* Hide right sidebar in wide mode */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-rightbar,
+html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="sidebarColumn"] {
+  display: none !important;
+}
+
+/* Main area & primary column: clean wide centered rail */
+html.calmx-l-wide:not([data-calmx-route="split"]) main {
+  flex: 1 1 auto !important;
+  max-width: none !important;
+  align-items: center !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) main > div {
+  width: 100% !important;
+  max-width: var(--calmx-col-width, 860px) !important;
+  margin-inline: auto !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-primary-col,
+html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] {
+  width: min(var(--calmx-col-width, 860px), 100%) !important;
+  max-width: var(--calmx-col-width, 860px) !important;
+  min-width: 0 !important;
+  margin-inline: auto !important;
+  border-inline: 1px solid var(--calmx-col-border) !important;
+}
+
+/* Expand width-capped structural wrappers inside the primary column */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-w-expand {
+  max-width: var(--calmx-col-width, 860px) !important;
+  width: 100% !important;
+}
+
+/* Frosted sticky top tab bar */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-primary-col [role="tablist"],
+html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] [role="tablist"] {
+  width: 100% !important;
+  max-width: none !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Composer: remove narrow inner cap so toolbar icons sit left and Post/Tweet sits flush right */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
+  width: 100% !important;
+  max-width: none !important;
+  padding-inline: 20px !important;
+  padding-block: 12px 14px !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-inner {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer-bar {
+  width: 100% !important;
+  max-width: none !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+}
+
+/* Tweets: breathing room, clean full-width action bar & media framing */
+html.calmx-l-wide:not([data-calmx-route="split"]) article {
+  padding-inline: 20px !important;
+  padding-block: 14px !important;
+  transition: background-color 0.15s ease;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) article [lang]:not(html) {
+  line-height: 1.48 !important;
+}
+
+/* Engagement bar: span full tweet body width instead of bunching at ~500px */
+html.calmx-l-wide:not([data-calmx-route="split"]) article [role="group"] {
+  max-width: none !important;
+  width: 100% !important;
+  justify-content: space-between !important;
+  margin-top: 10px !important;
+}
+
+/* Media & cards: fill column cleanly without gigantic portrait heights */
+html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media,
+html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"],
+html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="card.wrapper"],
+html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="videoComponent"],
+html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="quoteTweet"] {
+  max-width: 100% !important;
+  border-radius: 14px !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media img,
+html.calmx-l-wide:not([data-calmx-route="split"]) article .calmx-w-media video,
+html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"] img,
+html.calmx-l-wide:not([data-calmx-route="split"]) article video {
+  max-height: 540px !important;
+}
+
+/* Keep left sidebar compact & proportional next to the wide timeline */
+@media (min-width: 1024px) {
+  html.calmx-l-wide:not([data-calmx-route="split"]) header[role="banner"] {
+    flex: 0 0 auto !important;
+    min-width: 220px !important;
+  }
+}
+
+@media (max-width: 900px) {
+  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-primary-col,
+  html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] {
+    border-inline: 0 !important;
+  }
+  html.calmx-l-wide:not([data-calmx-route="split"]) article,
+  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-composer {
+    padding-inline: 14px !important;
+  }
+}
+
+/* ---------- Classic Twitter look ---------- */
+
+/* Replace X logo with classic blue Twitter bird (CSS-only, zero React DOM mutations) */
+html.calmx-l-classicTwitter .calmx-brand-logo svg {
+  display: none !important;
+}
+
+html.calmx-l-classicTwitter .calmx-brand-logo::before {
+  content: "";
+  display: block;
+  width: 30px;
+  height: 30px;
+  background-color: var(--calmx-twitter-blue);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M23.643 4.937c-.835.37-1.732.62-2.675.733a4.67 4.67 0 0 0 2.048-2.578 9.3 9.3 0 0 1-2.958 1.13 4.66 4.66 0 0 0-7.938 4.25 13.229 13.229 0 0 1-9.602-4.868c-.4.69-.63 1.49-.63 2.342A4.66 4.66 0 0 0 3.96 9.824a4.647 4.647 0 0 1-2.11-.583v.06a4.66 4.66 0 0 0 3.737 4.568 4.692 4.692 0 0 1-2.104.08 4.661 4.661 0 0 0 4.352 3.234 9.348 9.348 0 0 1-5.786 1.995 9.5 9.5 0 0 1-1.112-.065 13.175 13.175 0 0 0 7.14 2.093c8.57 0 13.255-7.098 13.255-13.254 0-.2-.005-.402-.014-.602a9.47 9.47 0 0 0 2.323-2.41z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M23.643 4.937c-.835.37-1.732.62-2.675.733a4.67 4.67 0 0 0 2.048-2.578 9.3 9.3 0 0 1-2.958 1.13 4.66 4.66 0 0 0-7.938 4.25 13.229 13.229 0 0 1-9.602-4.868c-.4.69-.63 1.49-.63 2.342A4.66 4.66 0 0 0 3.96 9.824a4.647 4.647 0 0 1-2.11-.583v.06a4.66 4.66 0 0 0 3.737 4.568 4.692 4.692 0 0 1-2.104.08 4.661 4.661 0 0 0 4.352 3.234 9.348 9.348 0 0 1-5.786 1.995 9.5 9.5 0 0 1-1.112-.065 13.175 13.175 0 0 0 7.14 2.093c8.57 0 13.255-7.098 13.255-13.254 0-.2-.005-.402-.014-.602a9.47 9.47 0 0 0 2.323-2.41z'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+html.calmx-l-classicTwitter .calmx-brand-logo:hover::before {
+  opacity: 0.88;
+}
+
+/* Classic Twitter blue "Tweet" buttons */
+html.calmx-l-classicTwitter .calmx-tweet-btn {
+  background-color: var(--calmx-twitter-blue) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+  border-radius: 9999px !important;
+  transition: background-color 0.15s ease, opacity 0.15s ease !important;
+}
+
+html.calmx-l-classicTwitter .calmx-tweet-btn:hover:not([disabled]):not([aria-disabled="true"]) {
+  background-color: var(--calmx-twitter-blue-hover) !important;
+}
+
+html.calmx-l-classicTwitter .calmx-tweet-btn[disabled],
+html.calmx-l-classicTwitter .calmx-tweet-btn[aria-disabled="true"] {
+  opacity: 0.5 !important;
+}
+
+html.calmx-l-classicTwitter .calmx-tweet-btn svg {
+  color: #ffffff !important;
+  fill: currentColor !important;
+}
+
+/* Replace "Post" label with "Tweet" via CSS so React's text node stays untouched */
+html.calmx-l-classicTwitter .calmx-post-to-tweet {
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+html.calmx-l-classicTwitter .calmx-post-to-tweet::after {
+  content: "Tweet";
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+/* Composer toolbar icons in classic Twitter blue */
+html.calmx-l-classicTwitter .calmx-composer-bar button:not(.calmx-tweet-btn) svg,
+html.calmx-l-classicTwitter .calmx-composer-bar [role="button"]:not(.calmx-tweet-btn) svg {
+  color: var(--calmx-twitter-blue) !important;
+}
+
+/* ---------- Minimal account switcher (avatar only) ---------- */
+
+html.calmx-l-minimalAccount .calmx-account-btn {
+  width: 52px !important;
+  height: 52px !important;
+  min-width: 52px !important;
+  padding: 6px !important;
+  justify-content: center !important;
+  align-items: center !important;
+  border-radius: 9999px !important;
+}
+
+html.calmx-l-minimalAccount .calmx-account-btn > :not(.calmx-account-avatar) {
+  display: none !important;
+}
+
+/* ---------- Twitter Black theme polish ---------- */
+
+:root[data-calmx-theme="midnight"] {
+  --calmx-col-border: rgba(255, 255, 255, 0.11);
+}
+
+:root[data-calmx-theme="midnight"] article:hover {
+  background-color: rgba(255, 255, 255, 0.025);
+}

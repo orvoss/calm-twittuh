@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "calm x",
-  "version": "2.1.0",
-  "description": "A calmer X: hides engagement metrics, quiets the notification bell, cleans up the interface, adds reading themes.",
+  "name": "calm twittuh",
+  "version": "2.2.0",
+  "description": "A calmer X with optional wide classic Twitter UI: hides engagement metrics, quiets the bell, cleans up the layout, adds reading themes.",
   "permissions": [
     "storage"
   ],
   "action": {
     "default_popup": "panel.html",
-    "default_title": "calm x"
+    "default_title": "calm twittuh"
   },
   "options_ui": {
     "page": "panel.html",
@@ -26,7 +26,8 @@
         "fonts.css",
         "tokens.css",
         "themes.css",
-        "calm.css"
+        "calm.css",
+        "layout.css"
       ],
       "js": [
         "settings.js",

@@ -78,6 +78,10 @@ const fs = $('#fontScale');
 fs.oninput = () => { $('#fontScaleOut').textContent = Math.round(fs.value * 100) + '%'; };
 fs.onchange = () => set('fontScale', parseFloat(fs.value));
 
+const cw = $('#colWidth');
+cw.oninput = () => { $('#colWidthOut').textContent = cw.value + 'px'; };
+cw.onchange = () => set('layout.width', parseInt(cw.value, 10));
+
 $('#reset').onclick = () => { chrome.storage.sync.clear(); S = DEFAULTS; render(); };
 
 function render() {
@@ -115,6 +119,10 @@ function render() {
   for (const b of navEl.children) b.setAttribute('aria-pressed', !!S.nav[b.dataset.k]);
   fs.value = S.fontScale;
   $('#fontScaleOut').textContent = Math.round(S.fontScale * 100) + '%';
+  const w = S.layout?.width ?? DEFAULTS.layout.width;
+  cw.value = w;
+  $('#colWidthOut').textContent = w + 'px';
+  $('#colWidthWrap').style.display = S.layout?.wide ? '' : 'none';
 }
 
 chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); render(); });

@@ -1,12 +1,13 @@
-# calm x
+# calm twittuh
 
-A Chrome extension that lets you use the X web client with your cognitive sovereignty intact. Inspired by and extrapolated from [yusukesaitoh/calm-twitter](https://github.com/yusukesaitoh/calm-twitter), which recently stopped working after X shipped a UI update.
+A fork of [lauriparonen/calm-x](https://github.com/lauriparonen/calm-x) — a Chrome extension that lets you use the X web client with your cognitive sovereignty intact — extended with an optional wide classic Twitter UI and an OLED Twitter Black theme.
 
+- **Optional wide classic Twitter UI.** Toggle **Wide timeline** (with adjustable column width, 680–1100px) to drop the right sidebar and cleanly align the feed, composer toolbar, engagement bar, and media cards; toggle **Classic Twitter look** for the classic blue bird logo, blue "Tweet" buttons, and Twitter blue composer icons; toggle **Minimal account button** for an avatar-only bottom-left switcher.
 - **Hides engagement metrics.** Replies, reposts, likes, views, bookmarks, follower counts, profile post counts and trend counts can each be turned off separately. Hold <kbd>Alt</kbd><kbd>Shift</kbd><kbd>M</kbd> to peek.
 - **Quiets the notification bell.** The bell becomes a small symbol with one unassuming dot when something's there, never a number. The count also goes from the tab title and the installed-app badge.
 - **Filters the notifications page.** "Liked your post" and "reposted your post" can be hidden, leaving replies and mentions.
 - **Cleans up the interface.** You can hide trends, "Who to follow", Premium upsells, Grok, ads and verified badges, and turn on focus mode. You can also choose which left-menu links to remove.
-- **Adds reading themes.** Twelve themes use bundled open-source typefaces: Editorial, Evening paper, Library, Moss, Nocturne, Gallery, Swiss, Riso, Dusk, Mono, Mono night and Blueprint.
+- **Adds reading themes.** Thirteen themes use bundled open-source typefaces: Twitter Black (OLED), Editorial, Evening paper, Library, Moss, Nocturne, Gallery, Swiss, Riso, Dusk, Mono, Mono night and Blueprint.
 
 Settings live in a control panel. Open it from the **Calm** item under X's left menu or from the extension's toolbar icon.
 

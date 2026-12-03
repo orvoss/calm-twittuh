@@ -24,6 +24,12 @@ globalThis.CALMX = {
       trends: false, whoToFollow: true, premium: true, grok: true,
       ads: true, verified: false, focus: false, followingFirst: false,
     },
+    layout: {
+      wide: false,            // wide centered timeline, no right sidebar, aligned composer & bars
+      width: 860,             // column width in px (680-1100)
+      classicTwitter: false,  // classic blue bird logo, "Tweet" buttons, Twitter blue accents
+      minimalAccount: false,  // bottom-left account switcher shows avatar only
+    },
     nav: {
       grok: true, premium: true, verifiedOrgs: true, communities: false, lists: false,
       bookmarks: false, explore: false, jobs: true, business: true, articles: false, monetization: true,
@@ -33,6 +39,9 @@ globalThis.CALMX = {
   // style: reading treatment (serif / sans / mono). display: heading face. displayWeight for single-weight display faces.
   THEMES: {
     x:         { label: 'X default', mode: null },
+    midnight:  { label: 'Twitter Black', note: 'Inter · OLED', mode: 'dark', style: 'sans',
+                 light: '#e7e9ea', dark: '#000000', accent: '#1d9bf0',
+                 font: "'cx Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
 
     editorial: { label: 'Editorial', note: 'Newsreader', mode: 'light', style: 'serif',
                  light: '#f5f1e8', dark: '#1c1a16', accent: '#9e3320',
