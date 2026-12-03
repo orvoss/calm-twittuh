@@ -665,6 +665,27 @@
       }
 
       // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
+      const isRowFlexSibling = (el) => {
+        const p = el?.parentElement;
+        if (!p || p.children.length < 2) return false;
+        const pcs = getComputedStyle(p);
+        if (!/flex/.test(pcs.display) || !pcs.flexDirection.startsWith('row')) return false;
+        let flowSibs = 0;
+        for (const c of p.children) {
+          const ccs = getComputedStyle(c);
+          if (ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed') continue;
+          flowSibs++;
+          if (flowSibs >= 2) return true;
+        }
+        return false;
+      };
+
+      const compSet = new Set();
+      const innerSet = new Set();
+      const flexSet = new Set();
+      const barSet = new Set();
+      const submitSet = new Set();
+
       const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
       if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
         let comp = box.parentElement;
@@ -678,14 +699,19 @@
           comp = comp.parentElement;
         }
         if (comp && comp !== scope && submit) {
-          comp.classList.add('calmx-composer');
-          // Expand any narrow-capped ancestor between comp and scope
-          const scopeW = scope.getBoundingClientRect().width;
+          if (isRowFlexSibling(comp)) flexSet.add(comp);
+          else compSet.add(comp);
+          // Expand any narrow-capped ancestor between comp and scope (without touching avatar-indented columns that already reach the right edge)
+          const scopeRect = scope.getBoundingClientRect();
+          const scopeW = scopeRect.width;
           let pAnc = comp.parentElement;
           while (pAnc && pAnc !== scope) {
-            const pW = pAnc.getBoundingClientRect().width;
-            if (isNarrowCap(pAnc, 460, 660) || (scopeW > 700 && pW >= 420 && pW < scopeW - 40)) {
-              pAnc.classList.add('calmx-w-expand');
+            const pRect = pAnc.getBoundingClientRect();
+            const pW = pRect.width;
+            const gapRight = scopeRect.right - pRect.right;
+            if (isNarrowCap(pAnc, 460, 660) || (scopeW > 700 && pW >= 420 && pW <= 660 && gapRight > 40)) {
+              if (isRowFlexSibling(pAnc)) flexSet.add(pAnc);
+              else pAnc.classList.add('calmx-w-expand');
             }
             pAnc = pAnc.parentElement;
           }
@@ -693,26 +719,34 @@
           let bar = submit.parentElement;
           while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
           if (bar && bar !== comp) {
-            bar.classList.add('calmx-composer-bar');
+            barSet.add(bar);
             // Tag the direct child of bar containing submit so margin-left: auto pushes it flush right
             let submitSlot = submit;
             while (submitSlot.parentElement && submitSlot.parentElement !== bar) submitSlot = submitSlot.parentElement;
-            if (submitSlot.parentElement === bar) submitSlot.classList.add('calmx-composer-submit');
+            if (submitSlot.parentElement === bar) submitSet.add(submitSlot);
             // Expand every ancestor between bar and comp so nothing caps the toolbar width
             let anc = bar.parentElement;
             while (anc && anc !== comp) {
-              anc.classList.add('calmx-composer-inner');
+              if (isRowFlexSibling(anc)) flexSet.add(anc);
+              else innerSet.add(anc);
               anc = anc.parentElement;
             }
           }
           // Also expand ancestors of the textbox up to comp
           let tAnc = box.parentElement;
           while (tAnc && tAnc !== comp) {
-            tAnc.classList.add('calmx-composer-inner');
+            if (isRowFlexSibling(tAnc)) flexSet.add(tAnc);
+            else innerSet.add(tAnc);
             tAnc = tAnc.parentElement;
           }
         }
       }
+
+      syncClassSet(scope, 'calmx-composer', compSet);
+      syncClassSet(scope, 'calmx-composer-inner', innerSet);
+      syncClassSet(scope, 'calmx-composer-flex', flexSet);
+      syncClassSet(scope, 'calmx-composer-bar', barSet);
+      syncClassSet(scope, 'calmx-composer-submit', submitSet);
 
       // Media wrappers inside tweets that X caps at ~510-600px
       for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
