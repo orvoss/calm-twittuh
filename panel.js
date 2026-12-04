@@ -68,7 +68,7 @@ for (const key of Object.keys(NAV)) {
   navEl.append(b);
 }
 
-for (const [id, path] of [['#bellMode', 'bell.mode'], ['#dotTone', 'bell.dotTone']]) {
+for (const [id, path] of [['#bellMode', 'bell.mode'], ['#dotTone', 'bell.dotTone'], ['#linkMode', 'links.mode']]) {
   for (const b of $(id).querySelectorAll('button')) { b.setAttribute('role', 'radio'); b.onclick = () => set(path, b.dataset.v); }
 }
 
@@ -84,6 +84,155 @@ cw.oninput = () => {
   if (EMBED) parent.postMessage({ calmx: 'width', value: parseInt(cw.value, 10) }, '*');
 };
 cw.onchange = () => set('layout.width', parseInt(cw.value, 10));
+
+const mh = $('#mediaHeight');
+mh.oninput = () => {
+  $('#mediaHeightOut').textContent = mh.value + 'vh';
+  if (EMBED) parent.postMessage({ calmx: 'mediaHeight', value: parseInt(mh.value, 10) }, '*');
+};
+mh.onchange = () => set('layout.mediaHeightVh', parseInt(mh.value, 10));
+
+$('#pauseBtn').onclick = () => set('paused', !S.paused);
+
+// Muted words: debounced save while typing, immediate on blur/change
+const mw = $('#mutedWords');
+let mwTimer;
+const saveMuted = () => {
+  clearTimeout(mwTimer);
+  if (mw.value === (S.filters?.mutedWords ?? '')) return;
+  const patch = { filters: { ...S.filters, mutedWords: mw.value } };
+  S = merge(S, patch);
+  chrome.storage.sync.set(patch);
+};
+mw.oninput = () => { clearTimeout(mwTimer); mwTimer = setTimeout(saveMuted, 350); };
+mw.onchange = saveMuted;
+mw.onblur = saveMuted;
+
+// Platform-aware shortcut hint
+const isMac = navigator.userAgentData?.platform === 'macOS' || /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+const keys = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
+const mod = isMac ? keys('⌥', '⇧') : keys('Alt', 'Shift');
+$('#kbdHint').innerHTML = `Hold ${mod}<kbd>M</kbd> on x.com to peek at the numbers. ${mod}<kbd>P</kbd> to pause.`;
+
+// ---- Updates ----
+const REPO = globalThis.CALMX.REPO;
+const CACHE_KEY = 'calmx_update_cache';
+const CACHE_TTL = 6 * 60 * 60 * 1000;
+const currentVersion = chrome.runtime.getManifest().version;
+$('#verText').textContent = 'v' + currentVersion;
+let updateResult = null;
+
+function compareVersions(a, b) {
+  const pa = String(a).replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+function renderUpdate(state) {
+  const st = $('#updStatus');
+  st.classList.remove('has-update');
+  const zip = $('#updZip'), rel = $('#updRelease');
+  zip.hidden = rel.hidden = true;
+  if (state === 'checking') { st.textContent = 'Checking…'; return; }
+  if (state === 'error' || !updateResult) { st.textContent = 'Offline / rate-limited'; return; }
+  if (updateResult.hasUpdate) {
+    st.textContent = `v${updateResult.latestVersion} available`;
+    st.classList.add('has-update');
+    st.title = updateResult.notes || '';
+    zip.hidden = false;
+    rel.hidden = false;
+    rel.href = updateResult.releaseUrl;
+  } else {
+    st.textContent = 'Up to date';
+    st.title = '';
+  }
+}
+
+async function checkUpdates(force) {
+  renderUpdate('checking');
+  try {
+    if (!force) {
+      const c = (await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY];
+      if (c && Date.now() - c.checkedAt < CACHE_TTL && c.currentVersion === currentVersion) {
+        updateResult = c; renderUpdate(); return;
+      }
+    }
+    let result;
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (res.ok) {
+      const j = await res.json();
+      const latest = String(j.tag_name || '').replace(/^v/i, '');
+      const asset = (j.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+      result = {
+        latestVersion: latest, releaseUrl: j.html_url,
+        zipUrl: asset?.browser_download_url || j.zipball_url,
+        notes: j.name || j.body || '', source: 'release',
+      };
+    } else if (res.status === 404) {
+      const r2 = await fetch(`https://raw.githubusercontent.com/${REPO}/main/manifest.json`, { cache: 'no-cache' });
+      if (!r2.ok) throw new Error('manifest ' + r2.status);
+      const m = await r2.json();
+      result = {
+        latestVersion: String(m.version || ''), releaseUrl: 'https://github.com/' + REPO,
+        zipUrl: 'https://github.com/' + REPO + '/archive/refs/heads/main.zip',
+        notes: '', source: 'manifest',
+      };
+    } else throw new Error('github ' + res.status);
+    if (!result.latestVersion) throw new Error('no version');
+    result.hasUpdate = compareVersions(result.latestVersion, currentVersion) > 0;
+    result = { checkedAt: Date.now(), currentVersion, ...result };
+    updateResult = result;
+    try { await chrome.storage.local.set({ [CACHE_KEY]: result }); } catch {}
+    renderUpdate();
+  } catch {
+    updateResult = null;
+    renderUpdate('error');
+  }
+}
+
+$('#updCheck').onclick = () => checkUpdates(true);
+$('#updZip').onclick = () => { if (updateResult?.zipUrl) window.open(updateResult.zipUrl, '_blank', 'noopener'); };
+$('#updReload').onclick = () => chrome.runtime.reload();
+
+// ---- Backup ----
+function backupMsg(text) {
+  const el = $('#backupStatus');
+  el.textContent = text;
+  clearTimeout(backupMsg.t);
+  backupMsg.t = setTimeout(() => { el.textContent = 'Settings backup'; }, 2500);
+}
+$('#exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(S, null, 2) + '\n'], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'calm-twittuh-settings.json';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  backupMsg('Exported');
+};
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('not an object');
+    const clean = {};
+    for (const k of Object.keys(DEFAULTS)) if (data[k] !== undefined) clean[k] = data[k];
+    if (!Object.keys(clean).length) throw new Error('no settings');
+    S = merge(DEFAULTS, clean);
+    chrome.storage.sync.set(S);
+    render();
+    backupMsg('Imported');
+  } catch {
+    backupMsg('Invalid JSON file');
+  }
+};
 
 $('#reset').onclick = () => {
   chrome.storage.sync.clear(() => {
@@ -133,7 +282,23 @@ function render() {
   cw.value = w;
   $('#colWidthOut').textContent = w + 'px';
   $('#colWidthWrap').style.display = S.layout?.wide ? '' : 'none';
+  const vh = S.layout?.mediaHeightVh ?? DEFAULTS.layout.mediaHeightVh;
+  mh.value = vh;
+  $('#mediaHeightOut').textContent = vh + 'vh';
+  $('#mediaHeightWrap').style.display = S.layout?.mediaMaxHeight ? '' : 'none';
+  for (const b of $('#linkMode').children) b.setAttribute('aria-checked', b.dataset.v === S.links?.mode);
+  if (document.activeElement !== mw) mw.value = S.filters?.mutedWords ?? '';
+  $('#focusRow').classList.toggle('sub-dim', !!S.layout?.wide);
+  $('#focusHint').hidden = !S.layout?.wide;
+  document.body.classList.toggle('is-paused', !!S.paused);
+  const pb = $('#pauseBtn');
+  pb.setAttribute('aria-pressed', !!S.paused);
+  pb.textContent = S.paused ? 'Paused — Resume' : 'Pause';
 }
 
 chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); render(); });
+chrome.storage.onChanged.addListener((_, area) => {
+  if (area === 'sync') chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); render(); });
+});
 render();
+checkUpdates(false);

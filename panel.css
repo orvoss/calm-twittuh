@@ -146,3 +146,51 @@ kbd {
 }
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }
 .link:hover { color: var(--fg); }
+
+/* Header row + pause */
+.top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pill {
+  flex: none; padding: 6px 12px; border-radius: 99px;
+  border: 1px solid var(--line); background: transparent; color: var(--fg);
+  font: 500 12px/1 var(--ui); cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.pill:hover { background: var(--wash); }
+.pill[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+body.is-paused section { opacity: .45; transition: opacity .2s; }
+body.is-paused section:hover, body.is-paused section:focus-within { opacity: .8; }
+
+h3 { margin: 12px 0 8px; font: 500 13px/1.2 var(--ui); }
+h3:first-of-type { margin-top: 0; }
+
+/* Interface hint */
+.hint { color: var(--muted); font: 11px/1 var(--ui); margin-left: auto; }
+.sub-dim { opacity: .55; }
+
+/* Muted words */
+textarea {
+  width: 100%; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: transparent; color: var(--fg);
+  font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace;
+}
+textarea::placeholder { color: var(--muted); }
+
+/* Updates & backup */
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+.status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ver { color: var(--fg); font-variant-numeric: tabular-nums; }
+.upd.has-update { color: var(--fg); }
+.upd.has-update::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
+  border-radius: 50%; background: var(--accent); vertical-align: middle;
+}
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn {
+  padding: 5px 10px; border-radius: 7px; border: 1px solid var(--line);
+  background: transparent; color: var(--fg); cursor: pointer; text-decoration: none;
+  font: 12px/1.2 var(--ui);
+}
+.btn:hover { background: var(--wash); }
+.btn[hidden], [hidden] { display: none !important; }
+footer kbd { margin: 0 1px; }
