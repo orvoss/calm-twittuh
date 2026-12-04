@@ -729,11 +729,8 @@
     'calmx-leftbar-vp',
     'calmx-leftbar-vfill',
     'calmx-leftbar-vscroll',
-    'calmx-leftbar-vstack',
     'calmx-leftbar-vitem',
     'calmx-leftbar-vshrink',
-    'calmx-leftbar-vfirst',
-    'calmx-leftbar-vlast',
     'calmx-leftbar-vspacer',
     'calmx-leftbar-vacct',
   ];
@@ -804,6 +801,7 @@
     const brandLogo = [...vp.querySelectorAll('a[href="/home"], a[href="https://x.com/home"], a[aria-label="X" i], a[aria-label="Twitter" i]')]
       .find(a => a !== homeLink && !a.contains(homeLink) && !homeLink.contains(a) && a.querySelector('svg') && a.textContent.trim() === '')
       || null;
+    if (brandLogo && !brandLogo.classList.contains('calmx-brand-logo')) brandLogo.classList.add('calmx-brand-logo');
     const composeBtn = vp.querySelector('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], .calmx-side-compose')
       || [...vp.querySelectorAll('a, button, [role="button"]')].find(b => /^(post|tweet|julkaise)$/i.test(b.textContent.trim()))
       || null;
@@ -835,86 +833,38 @@
 
     const directChildren = [...scrollContainer.children];
     const acctSlot = hasAcctInVp ? directChildren.find(c => c.contains(acctBtn)) || null : null;
-    const scrollHomeSlot = directChildren.find(c => c.contains(homeLink)) || null;
-    if (!scrollHomeSlot || scrollHomeSlot === acctSlot) { clearAll(); return; }
+    const homeSlot = directChildren.find(c => c.contains(homeLink)) || null;
+    if (!homeSlot || homeSlot === acctSlot) { clearAll(); return; }
 
-    let stackContainer = scrollContainer;
-    const vstacks = new Set();
-    let logoSlot = null;
-
-    if (brandLogo && scrollContainer.contains(brandLogo)) {
-      const logoHomeLca = lca(brandLogo, homeLink, scrollContainer);
-      const validLca = logoHomeLca
-        && scrollContainer.contains(logoHomeLca)
-        && (logoHomeLca === scrollContainer || !hasAcctInVp || !logoHomeLca.contains(acctBtn))
-        && (!composeBtn || !scrollContainer.contains(composeBtn) || (acctSlot && acctSlot.contains(composeBtn)) || logoHomeLca.contains(composeBtn));
-      if (validLca) {
-        const lcaChildren = [...logoHomeLca.children];
-        const candLogo = lcaChildren.find(c => c.contains(brandLogo)) || null;
-        const candHome = lcaChildren.find(c => c.contains(homeLink)) || null;
-        if (candLogo && candHome && candLogo !== candHome
-          && lcaChildren.indexOf(candLogo) < lcaChildren.indexOf(candHome)) {
-          stackContainer = logoHomeLca;
-          logoSlot = candLogo;
-          for (let cur = stackContainer; cur && cur !== scrollContainer && cur !== leftbar.parentElement; cur = cur.parentElement) {
-            vstacks.add(cur);
-          }
-        }
-      }
-    }
-
+    const navSlots = [];
     const spacers = new Set();
-    const vitems = new Set();
-    const vshrinks = new Set();
-
-    if (stackContainer !== scrollContainer) {
-      for (const child of directChildren) {
-        if (child === acctSlot || child === scrollHomeSlot) continue;
-        const cs = getComputedStyle(child);
-        if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'absolute') continue;
-        const isEmpty = child.textContent.trim() === '' && !child.querySelector('svg, img, a, button, [role="button"]');
-        if (isEmpty) spacers.add(child);
-        else vitems.add(child);
-      }
-    }
-
-    const stackChildren = [...stackContainer.children];
-    const logoIdx = logoSlot ? stackChildren.indexOf(logoSlot) : -1;
-    const centeredSlots = [];
-    for (let i = 0; i < stackChildren.length; i++) {
-      const child = stackChildren[i];
+    for (const child of directChildren) {
       if (child === acctSlot) continue;
       const cs = getComputedStyle(child);
       if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'absolute') continue;
       const isEmpty = child.textContent.trim() === '' && !child.querySelector('svg, img, a, button, [role="button"]');
-      if (isEmpty) {
-        spacers.add(child);
-        continue;
-      }
-      vitems.add(child);
-      if (!child.matches('a, button, [role="button"]')) vshrinks.add(child);
-      if (logoIdx !== -1 && i <= logoIdx) continue;
-      centeredSlots.push(child);
+      if (isEmpty) spacers.add(child);
+      else navSlots.push(child);
     }
-    if (!centeredSlots.length) { clearAll(); return; }
+    if (!navSlots.length) { clearAll(); return; }
 
     const fills = new Set();
     for (let cur = scrollContainer.parentElement; cur && cur !== vp && cur !== leftbar.parentElement; cur = cur.parentElement) {
       fills.add(cur);
     }
 
+    const vitems = new Set(navSlots);
+    const vshrinks = new Set(navSlots.filter(el => !el.matches('a, button, [role="button"]')));
+
     syncClassSet(leftbar, 'calmx-leftbar-vp', vp);
     syncClassSet(leftbar, 'calmx-leftbar-vfill', fills);
     syncClassSet(leftbar, 'calmx-leftbar-vscroll', scrollContainer);
-    syncClassSet(leftbar, 'calmx-leftbar-vstack', vstacks);
     syncClassSet(leftbar, 'calmx-leftbar-vitem', vitems);
     syncClassSet(leftbar, 'calmx-leftbar-vshrink', vshrinks);
-    syncClassSet(leftbar, 'calmx-leftbar-vfirst', centeredSlots[0]);
-    syncClassSet(leftbar, 'calmx-leftbar-vlast', centeredSlots[centeredSlots.length - 1]);
     syncClassSet(leftbar, 'calmx-leftbar-vspacer', spacers);
     syncClassSet(leftbar, 'calmx-leftbar-vacct', acctSlot);
 
-    observeVScroll(scrollContainer, centeredSlots[0]);
+    observeVScroll(scrollContainer, navSlots[0]);
   }
 
   function tagShellAndSidebar(main, force) {
