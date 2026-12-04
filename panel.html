@@ -9,7 +9,10 @@
 </head>
 <body>
   <header class="top">
-    <h1>calm <em>twittuh</em></h1>
+    <div class="top-row">
+      <h1>calm <em>twittuh</em></h1>
+      <button id="pauseBtn" class="pill" type="button" aria-pressed="false">Pause</button>
+    </div>
     <p class="lede">Make the timeline something you read, not something that scores you.</p>
   </header>
 
@@ -33,7 +36,14 @@
         <input type="range" id="colWidth" min="640" max="1100" step="20">
         <output id="colWidthOut"></output>
       </label>
-      <label><input type="checkbox" data-k="layout.classicTwitter"> Classic Twitter look (bird logo &amp; blue Tweet)</label>
+      <label><input type="checkbox" data-k="layout.quickSearch"> Quick search button (when right sidebar is hidden)</label>
+      <label><input type="checkbox" data-k="layout.mediaMaxHeight"> Cap tall media height in wide mode</label>
+      <label class="slider sub" id="mediaHeightWrap">
+        <span>Max height</span>
+        <input type="range" id="mediaHeight" min="45" max="85" step="5">
+        <output id="mediaHeightOut"></output>
+      </label>
+      <label><input type="checkbox" data-k="layout.classicTwitter"> Classic Twitter look (bird logo, favicon, “/ Twitter” title, “Tweet” &amp; “Retweet”)</label>
       <label><input type="checkbox" data-k="layout.minimalAccount"> Minimal account button (avatar only)</label>
     </div>
   </section>
@@ -86,7 +96,7 @@
   <section>
     <h2>Interface</h2>
     <div class="toggles">
-      <label><input type="checkbox" data-k="ui.focus"> Focus mode: no right sidebar</label>
+      <label id="focusRow"><input type="checkbox" data-k="ui.focus"> <span>Focus mode: no right sidebar</span> <small class="hint" id="focusHint" hidden>included in Wide</small></label>
       <label><input type="checkbox" data-k="ui.trends"> Hide trends &amp; news</label>
       <label><input type="checkbox" data-k="ui.whoToFollow"> Hide “Who to follow”</label>
       <label><input type="checkbox" data-k="ui.premium"> Hide Premium upsells</label>
@@ -98,13 +108,61 @@
   </section>
 
   <section>
+    <h2>Feed &amp; media</h2>
+    <div class="toggles">
+      <label><input type="checkbox" data-k="ui.hideForYou"> Hide “For you” tab (lock to Following)</label>
+      <label><input type="checkbox" data-k="ui.discoverMore"> Hide “Discover more” thread filler</label>
+      <label><input type="checkbox" data-k="ui.hideReposts"> Hide reposts in timeline</label>
+      <label><input type="checkbox" data-k="ui.hideQuotes"> Hide quote tweets in timeline</label>
+      <label><input type="checkbox" data-k="ui.noAutoplay"> Pause video autoplay in feed</label>
+      <label><input type="checkbox" data-k="ui.hideDmDrawer"> Hide bottom-right Messages dock</label>
+      <label><input type="checkbox" data-k="ui.exactDates"> Show exact date &amp; time on posts</label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Links &amp; muted words</h2>
+    <h3>Copied links</h3>
+    <div class="seg small" id="linkMode" role="radiogroup" aria-label="Copied links">
+      <button data-v="off">X default</button>
+      <button data-v="clean">Strip tracking</button>
+      <button data-v="fxtwitter">fxtwitter</button>
+      <button data-v="vxtwitter">vxtwitter</button>
+    </div>
+    <p class="note">Cleans ?s=&amp;t= tracking from copied links; fx/vx rewrites post links for cleaner embeds.</p>
+    <h3>Muted words</h3>
+    <textarea id="mutedWords" rows="3" spellcheck="false" placeholder="One word, phrase, or /regex/i per line"></textarea>
+  </section>
+
+  <section>
     <h2>Sidebar links</h2>
     <p class="note">Selected ones disappear from the left menu.</p>
     <div class="chips" id="nav"></div>
   </section>
 
+  <section>
+    <h2>Updates &amp; backup</h2>
+    <div class="row">
+      <div class="status"><span class="ver" id="verText"></span> <span class="upd" id="updStatus">Checking…</span></div>
+      <div class="actions">
+        <button class="btn" id="updCheck" type="button">Check</button>
+        <button class="btn" id="updZip" type="button" hidden>Download ZIP</button>
+        <a class="btn" id="updRelease" target="_blank" rel="noopener" hidden>Release</a>
+        <button class="btn" id="updReload" type="button" title="Reload the extension after git pull, or after unzipping into the same folder">Reload</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="status"><span class="upd" id="backupStatus">Settings backup</span></div>
+      <div class="actions">
+        <button class="btn" id="exportBtn" type="button">Export JSON</button>
+        <button class="btn" id="importBtn" type="button">Import JSON</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </section>
+
   <footer>
-    <p>Hold <kbd>⌥</kbd><kbd>⇧</kbd><kbd>M</kbd> on x.com to peek at the numbers.</p>
+    <p id="kbdHint">Hold <kbd>⌥</kbd><kbd>⇧</kbd><kbd>M</kbd> on x.com to peek at the numbers.</p>
     <button id="reset" class="link">Reset everything</button>
   </footer>
 

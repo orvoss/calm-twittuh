@@ -48,21 +48,36 @@ html[data-calmx-bell=dot] .calmx-unread .calmx-iconbox::after {
 html[data-calmx-bell=dot] .calmx-unread .calmx-iconbox-chat::after { top: -0.1rem; right: -0.3rem; }
 html[data-calmx-dot=accent] { --calmx-dot: var(--x-fg-brand, #1d9bf0); }
 
-/* ---------- Interface ---------- */
-html.calmx-u-trends      .calmx-sec-trends,
-html.calmx-u-whoToFollow .calmx-sec-follow,
-html.calmx-u-premium     .calmx-sec-premium,
-html.calmx-u-premium     .calmx-upsell,
-html.calmx-u-grok        .calmx-grok,
-html.calmx-u-ads         .calmx-ad,
-html.calmx-u-focus       .calmx-rightbar,
-html.calmx-nf-likes      .calmx-nf-like,
-html.calmx-nf-reposts    .calmx-nf-repost,
-html.calmx-nf-follows    .calmx-nf-follow { display: none !important; }
+/* ---------- Interface & Feed ---------- */
+html.calmx-u-trends       .calmx-sec-trends,
+html.calmx-u-whoToFollow  .calmx-sec-follow,
+html.calmx-u-premium      .calmx-sec-premium,
+html.calmx-u-premium      .calmx-upsell,
+html.calmx-u-grok         .calmx-grok,
+html.calmx-u-ads          .calmx-ad,
+html.calmx-u-focus        .calmx-rightbar,
+html.calmx-u-hideForYou   .calmx-tab-foryou,
+html.calmx-u-discoverMore .calmx-discover-more,
+html.calmx-u-hideDmDrawer .calmx-dm-drawer,
+html.calmx-u-hideDmDrawer [data-testid="DMDrawer"],
+html.calmx-u-hideReposts  .calmx-is-repost,
+html.calmx-u-hideQuotes   .calmx-is-quote,
+html:not([data-calmx-paused="1"]) .calmx-muted,
+html.calmx-nf-likes       .calmx-nf-like,
+html.calmx-nf-reposts     .calmx-nf-repost,
+html.calmx-nf-follows     .calmx-nf-follow { display: none !important; }
 
 html.calmx-u-verified [aria-label="Verified account"],
 html.calmx-u-verified svg[aria-label*="Verified"],
 html.calmx-u-verified [data-icon*="verified"] { display: none !important; }
+
+/* Exact timestamps (appended via ::after so React's <time> node stays untouched) */
+html.calmx-u-exactDates time[data-calmx-time]::after {
+  content: " · " attr(data-calmx-time);
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 /* Focus mode: let the timeline breathe once the right column is gone */
 html.calmx-u-focus main { margin-inline: auto; }

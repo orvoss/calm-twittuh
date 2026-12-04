@@ -1,37 +1,108 @@
-// calm x — content script.
+// calm twittuh — content script.
 // Finds things by shape and meaning (aria labels, engagement attributes, link targets, metric words)
-// rather than X's class names, then tags them with calmx-* classes. calm.css decides what to hide
-// based on the classes the current settings put on <html>, so settings changes apply instantly.
+// rather than X's class names, then tags them with calmx-* classes. calm.css and layout.css decide
+// what to hide or restyle based on classes on <html>, so settings changes apply instantly.
 (() => {
   const { DEFAULTS, THEMES, GLYPHS, NAV, merge } = globalThis.CALMX;
   const root = document.documentElement;
   let S = DEFAULTS;
-  let host, btn, frame, open = false;
+  let host, btn, frame, peekPill, toastPill, searchBtn, searchBox, searchInput;
+  let open = false, searchOpen = false, hasUpdate = false, toastTimer = null;
+
+  // ---------------------------------------------------------------- muted words
+  let lastMutedRaw = null;
+  let mutedRules = [];
+
+  function compileMutedRules(raw) {
+    const str = typeof raw === 'string' ? raw : '';
+    if (str === lastMutedRaw) return false;
+    lastMutedRaw = str;
+    mutedRules = [];
+    for (const line of str.split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s) continue;
+      const reMatch = /^\/(.+)\/([gimsuy]*)$/.exec(s);
+      if (reMatch) {
+        try {
+          mutedRules.push(new RegExp(reMatch[1], reMatch[2].replace(/g/g, '')));
+          continue;
+        } catch {
+          // fall through to literal substring match if regex is invalid
+        }
+      }
+      mutedRules.push(s.toLowerCase());
+    }
+    return true;
+  }
+
+  function matchesMuted(text) {
+    if (!mutedRules.length || !text) return false;
+    let lower = null;
+    for (const rule of mutedRules) {
+      if (typeof rule === 'string') {
+        if (lower === null) lower = text.toLowerCase();
+        if (lower.includes(rule)) return true;
+      } else if (rule.test(text)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   // ---------------------------------------------------------------- settings → <html>
   const SPLIT_ROUTE = /^\/(messages|i\/chat|chat|settings)(\/|$)/;
+  const STATUS_ROUTE = /^\/([^/]+\/status\/\d+|i\/status\/\d+)(\/|$)/;
+  const FOLLOW_LIST_ROUTE = /^\/[^/]+\/(followers|following|verified_followers|followers_you_follow|subscribers)(\/|$)|^\/i\/connect_people(\/|$)/;
+  const SEARCH_ROUTE = /^\/(search|explore)(\/|$)/;
+
   function updateRoute() {
     if (SPLIT_ROUTE.test(location.pathname)) root.dataset.calmxRoute = 'split';
     else delete root.dataset.calmxRoute;
   }
 
   function apply() {
+    const paused = !!S.paused;
+    root.dataset.calmxPaused = paused ? '1' : '0';
+    root.dataset.calmxLinks = S.links?.mode || 'clean';
+
+    const keep = [...root.classList].filter(c => !/^calmx-[hunfl]+-/.test(c));
+
+    if (paused) {
+      root.className = keep.join(' ');
+      root.dataset.calmxBell = 'x';
+      root.dataset.calmxTitle = '0';
+      root.dataset.calmxClassic = '0';
+      delete root.dataset.calmxTheme;
+      delete root.dataset.calmxMode;
+      delete root.dataset.calmxStyle;
+      delete root.dataset.calmxDisplayWeight;
+      root.style.removeProperty('--x-font-scale');
+      updateRoute();
+      if (btn) btn.classList.add('is-paused');
+      if (searchBtn) searchBtn.style.display = 'none';
+      if (searchOpen) toggleSearch(false);
+      if (document.body && host) requestAnimationFrame(placeLauncher);
+      return;
+    }
+
     const cls = [];
     for (const [k, on] of Object.entries(S.metrics)) if (on) cls.push('calmx-h-' + k);
     for (const [k, on] of Object.entries(S.ui)) if (on) cls.push('calmx-u-' + k);
     for (const [k, on] of Object.entries(S.layout || {})) if (typeof on === 'boolean' && on) cls.push('calmx-l-' + k);
     for (const [k, on] of Object.entries(S.nav)) if (on) cls.push('calmx-n-' + k);
     for (const [k, on] of Object.entries(S.notifPage)) if (on && k !== 'mentionsFirst') cls.push('calmx-nf-' + k);
-    const keep = [...root.classList].filter(c => !/^calmx-[hunfl]+-/.test(c));
     root.className = [...keep, ...cls].join(' ');
 
     const colW = Math.max(640, Math.min(1200, Number(S.layout?.width) || 860));
     root.style.setProperty('--calmx-col-width', colW + 'px');
+    const mediaVh = Math.max(45, Math.min(85, Number(S.layout?.mediaHeightVh) || 65));
+    root.style.setProperty('--calmx-media-max-h', mediaVh + 'vh');
     updateRoute();
 
     root.dataset.calmxBell = S.bell.mode;
     root.dataset.calmxDot = S.bell.dotTone;
     root.dataset.calmxTitle = S.bell.titleCount ? '1' : '0';
+    root.dataset.calmxClassic = S.layout?.classicTwitter ? '1' : '0';
     root.style.setProperty('--calmx-glyph', JSON.stringify(GLYPHS[S.bell.glyph] ?? GLYPHS.circle));
 
     const t = THEMES[S.theme];
@@ -56,16 +127,23 @@
     if (S.fontScale && S.fontScale !== 1) root.style.setProperty('--x-font-scale', S.fontScale, 'important');
     else root.style.removeProperty('--x-font-scale');
 
+    if (btn) btn.classList.remove('is-paused');
+
+    const mutedChanged = compileMutedRules(S.filters?.mutedWords);
+    invalidateLayoutCache();
     fixTitle();
     if (document.body) {
       scan(document.body);
-      scanLayout();
+      scanInterface(true);
+      scanArticles(mutedChanged);
+      scanLayout(true);
+      if (S.ui?.noAutoplay) pausePlayingFeedVideos();
       if (host) requestAnimationFrame(placeLauncher);
     }
   }
 
   // ---------------------------------------------------------------- metrics
-  const COUNT = /^\s*\d[\d.,\s  ]{0,12}\s*[^\s\d]{0,6}\s*$/;
+  const COUNT = /^\s*\d[\d.,\s\u00a0\u202f]{0,12}\s*[^\s\d]{0,6}\s*$/;
   const WORD_CAT = [
     [/^(views?|näyttökertaa|katselukertaa)$/i, 'views'],
     [/^(reposts?|retweets?|quotes?|quote (posts?|tweets?)|uudelleenjulkaisua|lainausta)$/i, 'reposts'],
@@ -77,7 +155,7 @@
     [/^(affiliates?)$/i, 'profile'],
     [/^(members?|listeners?|votes?|jäsentä|ääntä)$/i, 'other'],
   ];
-  const METRIC = /^\s*(\d[\d.,\s  ]{0,12}\s*(?:[KMBkmb]|t\.|milj\.|tuh\.|mrd\.)?)\s*([^\d]{3,22}?)\s*$/;
+  const METRIC = /^\s*(\d[\d.,\s\u00a0\u202f]{0,12}\s*(?:[KMBkmb]|t\.|milj\.|tuh\.|mrd\.)?)\s*([^\d]{3,22}?)\s*$/;
   const ENGAGE = { reply: 'replies', retweet: 'reposts', quote: 'reposts', like: 'likes', generic: 'views', view: 'views', analytics: 'views', bookmark: 'bookmarks' };
   const LINK_CAT = [
     [/\/(verified_)?followers$|\/following$|\/followers_you_follow$|\/subscribers$/, 'follows'],
@@ -95,10 +173,10 @@
     if (!el.classList.contains(c)) el.classList.add(c);
   }
 
-  function catFromButton(btn) {
-    const eng = btn.closest('[data-engagement-action]')?.getAttribute('data-engagement-action');
+  function catFromButton(btnEl) {
+    const eng = btnEl.closest('[data-engagement-action]')?.getAttribute('data-engagement-action');
     if (eng && ENGAGE[eng]) return ENGAGE[eng];
-    const label = (btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('href') || '');
+    const label = (btnEl.getAttribute('aria-label') || '') + ' ' + (btnEl.getAttribute('href') || '');
     if (/in_reply_to|repl/i.test(label)) return 'replies';
     if (/repost|retweet|quote/i.test(label)) return 'reposts';
     if (/\blike/i.test(label)) return 'likes';
@@ -127,11 +205,11 @@
 
     // 2. Count inside an engagement / icon button
     if (isCount) {
-      const btn = el.closest('[data-engagement-action], button, [role="button"], a, [role="link"]');
-      if (btn && (btn.hasAttribute('data-engagement-action') || btn.querySelector('svg')) && btn.textContent.trim().length <= 20) {
-        const cat = catFromButton(btn);
+      const b = el.closest('[data-engagement-action], button, [role="button"], a, [role="link"]');
+      if (b && (b.hasAttribute('data-engagement-action') || b.querySelector('svg')) && b.textContent.trim().length <= 20) {
+        const cat = catFromButton(b);
         tag(el, cat);
-        if (cat === 'views') btn.closest('[data-engagement-action], button, a')?.classList.add('calmx-viewsbtn');
+        if (cat === 'views') b.closest('[data-engagement-action], button, a')?.classList.add('calmx-viewsbtn');
         return;
       }
     }
@@ -151,7 +229,7 @@
     }
   }
 
-  // ---------------------------------------------------------------- bell, chat, title, favicon
+  // ---------------------------------------------------------------- bell, chat, title
   const NOTIF_SEL = 'a[href="/notifications"], a[href^="/notifications?"], a[href="https://x.com/notifications"]';
   const CHAT_SEL = 'a[href="/messages"], a[href^="/i/chat"], a[href="/chat"], a[href="https://x.com/messages"]';
   let titleCount = 0;
@@ -173,7 +251,6 @@
       const box = icon.parentElement;
       if (box) box.classList.add('calmx-iconbox', kind === 'notif' ? 'calmx-iconbox-notif' : 'calmx-iconbox-chat');
     }
-    // Tag badges: any number in the link, or a tiny filled circle
     let unread = false;
     for (const e of link.querySelectorAll('*')) {
       if (e.classList.contains('calmx-badge')) { unread = true; continue; }
@@ -188,62 +265,297 @@
   }
 
   function scanLinks() {
-    const calm = S.bell.mode !== 'x';
-    if (!calm) return;
+    if (S.paused || S.bell.mode === 'x') return;
     document.querySelectorAll(NOTIF_SEL).forEach(l => { if (!l.closest('main')) calmLink(l, 'notif'); });
     if (S.bell.chat) document.querySelectorAll(CHAT_SEL).forEach(l => { if (!l.closest('main')) calmLink(l, 'chat'); });
   }
 
   // page-world.js strips the count from X's title writes and leaves it on <html data-calmx-count>.
-  // Never write the title or favicon from here: X re-asserts them, and any fight freezes the page.
   function fixTitle() {
     const m = /^\((\d+)\+?\)\s*/.exec(document.title);
     titleCount = m ? +m[1] : +(root.dataset.calmxCount || 0);
   }
 
-  // ---------------------------------------------------------------- interface
+  // ---------------------------------------------------------------- articles (ads, reposts, quotes, mutes, exact dates)
+  const cellOf = (art) => art.closest('[data-testid="cellInnerDiv"]') || art;
+  const adState = new WeakMap(); // art -> { len, tries }
+  const AD_LABEL_RE = /^(Ad|Promoted|Mainos|Promoted by\b.+)$/i;
+  const REPOST_RE = /\b(reposted|retweeted)\b/i;
+
+  const dateFmtSameYear = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const dateFmtOtherYear = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  function formatExactTime(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return (d.getFullYear() === new Date().getFullYear() ? dateFmtSameYear : dateFmtOtherYear).format(d);
+  }
+
+  function checkArticleAd(art) {
+    const cell = cellOf(art);
+    if (cell.classList.contains('calmx-ad') || art.classList.contains('calmx-ad')) return;
+    const textLen = art.textContent.length;
+    const prev = adState.get(art);
+    // Re-check if text length changed (handles late-hydrating Ad badges), up to 4 settled checks
+    if (prev && prev.len === textLen && prev.tries >= 3) return;
+    adState.set(art, { len: textLen, tries: prev && prev.len === textLen ? prev.tries + 1 : 1 });
+
+    const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const t = n.nodeValue.trim();
+      if (!t || t.length > 60) continue;
+      if (AD_LABEL_RE.test(t) && !n.parentElement.closest('[lang]:not(html)')) {
+        cell.classList.add('calmx-ad');
+        return;
+      }
+    }
+  }
+
+  function isFocalStatusArticle(art) {
+    const m = /^\/(?:[^/]+|i)\/status\/(\d+)/.exec(location.pathname);
+    if (!m) return false;
+    const id = m[1];
+    // On a tweet detail page, the focal tweet has no link wrapping its main timestamp or matches the exact status id
+    const links = art.querySelectorAll(`a[href*="/status/${id}"]`);
+    if (links.length === 0) {
+      // Focal tweet often has a timestamp link directly to /status/<id> or analytics link /status/<id>/analytics
+      return !!art.querySelector('a[href$="/analytics"]');
+    }
+    return !!art.querySelector(`a[href*="/status/${id}/analytics"], a[href*="/status/${id}/likes"], a[href*="/status/${id}/retweets"]`);
+  }
+
+  function checkArticleFilters(art, forceMute) {
+    const cell = cellOf(art);
+    const onDetail = STATUS_ROUTE.test(location.pathname);
+
+    // Repost detection (timeline only)
+    if (!onDetail && !cell.classList.contains('calmx-is-repost')) {
+      const sc = art.querySelector('[data-testid="socialContext"]');
+      if (sc && REPOST_RE.test(sc.textContent)) {
+        cell.classList.add('calmx-is-repost');
+      }
+    }
+
+    // Quote tweet detection (timeline only)
+    if (!onDetail && !cell.classList.contains('calmx-is-quote')) {
+      let hasQuote = !!art.querySelector('[data-testid="quoteTweet"]');
+      if (!hasQuote) {
+        // X renders embedded quote tweets as a nested [role="link"] containing its own avatar or timestamp or User-Name
+        const nestedLinks = art.querySelectorAll('div[role="link"][tabindex="0"]');
+        for (const nl of nestedLinks) {
+          if (nl.querySelector('time, [data-testid="User-Name"], [data-testid="Tweet-User-Avatar"]')) {
+            hasQuote = true;
+            break;
+          }
+        }
+      }
+      if (hasQuote) cell.classList.add('calmx-is-quote');
+    }
+
+    // Client-side muted words / regex
+    if (mutedRules.length > 0 || forceMute) {
+      if (!mutedRules.length) {
+        cell.classList.remove('calmx-muted');
+      } else if (!(onDetail && isFocalStatusArticle(art))) {
+        let combined = '';
+        for (const langEl of art.querySelectorAll('[lang]:not(html)')) {
+          combined += ' ' + langEl.textContent;
+        }
+        cell.classList.toggle('calmx-muted', matchesMuted(combined));
+      } else {
+        cell.classList.remove('calmx-muted');
+      }
+    }
+
+    // Exact timestamps (CSS ::after via data-calmx-time)
+    if (S.ui?.exactDates) {
+      for (const timeEl of art.querySelectorAll('time[datetime]:not([data-calmx-time])')) {
+        const formatted = formatExactTime(timeEl.getAttribute('datetime'));
+        if (formatted) timeEl.dataset.calmxTime = formatted;
+      }
+    }
+  }
+
+  function scanArticles(forceMute = false) {
+    if (S.paused) return;
+    const arts = document.querySelectorAll('article');
+    for (const art of arts) {
+      checkArticleAd(art);
+      checkArticleFilters(art, forceMute);
+    }
+    // Promoted trends / Explore items
+    for (const tr of document.querySelectorAll('[data-testid="trend"]:not(.calmx-ad)')) {
+      if (/\bPromoted by\b/i.test(tr.textContent)) {
+        (tr.closest('[data-testid="cellInnerDiv"]') || tr).classList.add('calmx-ad');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- video autoplay control
+  const userAllowedVideos = new WeakSet();
+
+  function markVideoAllowed(target) {
+    if (!target || typeof target.closest !== 'function') return;
+    const wrap = target.closest('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]');
+    if (!wrap) return;
+    if (wrap.tagName === 'VIDEO') userAllowedVideos.add(wrap);
+    else for (const v of wrap.querySelectorAll('video')) userAllowedVideos.add(v);
+  }
+
+  document.addEventListener('pointerdown', (e) => markVideoAllowed(e.target), true);
+  document.addEventListener('click', (e) => markVideoAllowed(e.target), true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') markVideoAllowed(e.target);
+  }, true);
+
+  document.addEventListener('play', (e) => {
+    if (S.paused || !S.ui?.noAutoplay) return;
+    const v = e.target;
+    if (!(v instanceof HTMLVideoElement)) return;
+    if (userAllowedVideos.has(v)) return;
+    if (!v.closest('article') || v.closest('[role="dialog"], [aria-modal="true"]')) return;
+    v.pause();
+  }, true);
+
+  function pausePlayingFeedVideos() {
+    for (const v of document.querySelectorAll('article video')) {
+      if (userAllowedVideos.has(v) || v.closest('[role="dialog"], [aria-modal="true"]')) continue;
+      if (!v.paused) v.pause();
+    }
+  }
+
+  // ---------------------------------------------------------------- interface (sidebar, inline cards, discover more, DM dock, tabs)
   const SECTIONS = [
     [/what.?s happening|trending|trends for you|today.?s news|news for you|explore/i, 'calmx-sec-trends'],
-    [/who to follow|you might like|relevant people|suggested for you/i, 'calmx-sec-follow'],
+    [/who to follow|you might like|relevant people|suggested for you|creators for you/i, 'calmx-sec-follow'],
     [/premium|subscribe|upgrade|verified/i, 'calmx-sec-premium'],
     [/grok/i, 'calmx-grok'],
   ];
+  const INLINE_FOLLOW_HEADING = /^(who to follow|creators for you|suggested for you|you might like)$/i;
+  const DISCOVER_MORE_HEADING = /^(discover more|sourced from across x)$/i;
 
-  function scanInterface() {
-    const main = document.querySelector('main');
-    const mainRight = main ? main.getBoundingClientRect().right : Infinity;
+  function scanInlineMainCells(main) {
+    const cells = main.querySelectorAll('[data-testid="cellInnerDiv"]');
+    if (!cells.length) return;
+    const onDetail = STATUS_ROUTE.test(location.pathname);
+    const onFollowList = FOLLOW_LIST_ROUTE.test(location.pathname);
+    let inDiscoverMore = false;
 
-    for (const aside of document.querySelectorAll('aside')) {
-      const r = aside.getBoundingClientRect();
-      if (r.width && r.left >= mainRight - 4) aside.classList.add('calmx-rightbar');
+    for (let i = 0; i < cells.length; i++) {
+      const cell = cells[i];
+      if (inDiscoverMore) {
+        cell.classList.add('calmx-discover-more');
+        continue;
+      }
+      if (cell.querySelector('article')) continue;
+      const txt = cell.textContent.trim();
+      if (!txt) continue;
+
+      // "Discover more" separator inside a status thread hides itself and all following filler cells
+      if (onDetail && txt.length <= 60 && DISCOVER_MORE_HEADING.test(txt)) {
+        inDiscoverMore = true;
+        cell.classList.add('calmx-discover-more');
+        continue;
+      }
+
+      // Inline "Who to follow" / "Creators for you" blocks injected into the main timeline
+      if (!onFollowList && txt.length <= 80 && INLINE_FOLLOW_HEADING.test(txt)) {
+        cell.classList.add('calmx-sec-follow');
+        for (let j = i + 1; j < cells.length; j++) {
+          const sib = cells[j];
+          if (sib.querySelector('article')) break;
+          const isFollowUser = !!sib.querySelector('[data-testid="UserCell"]');
+          const isShowMore = !!sib.querySelector('a[href*="/i/connect_people"], a[href*="/i/related_users"]')
+            || /^show more$/i.test(sib.textContent.trim());
+          if (isFollowUser || isShowMore) {
+            sib.classList.add('calmx-sec-follow');
+            if (isShowMore) break;
+          } else {
+            break;
+          }
+        }
+        continue;
+      }
+
+      // Inline Premium upsell cards in main
+      if (txt.length <= 240 && /subscribe to premium|upgrade to premium/i.test(txt) && cell.querySelector('a[href*="/i/premium"]')) {
+        cell.classList.add('calmx-sec-premium');
+      }
     }
+  }
+
+  function scanInterface(force = false) {
+    if (S.paused) return;
+    const main = document.querySelector('main');
+    let mainRight = null;
+
+    for (const aside of document.querySelectorAll('aside:not(.calmx-aside-checked)')) {
+      if (mainRight === null) mainRight = main ? main.getBoundingClientRect().right : Infinity;
+      const r = aside.getBoundingClientRect();
+      if (r.width) {
+        aside.classList.add('calmx-aside-checked');
+        if (r.left >= mainRight - 4) aside.classList.add('calmx-rightbar');
+      }
+    }
+
     // Sidebar cards by heading text
-    for (const h of document.querySelectorAll('aside h2, aside h3, aside [role="heading"]')) {
+    for (const h of document.querySelectorAll('aside h2:not(.calmx-h-checked), aside h3:not(.calmx-h-checked), aside [role="heading"]:not(.calmx-h-checked)')) {
       const card = h.closest('section') || h.parentElement?.parentElement;
       if (!card || card.closest('main')) continue;
+      h.classList.add('calmx-h-checked');
       for (const [re, c] of SECTIONS) if (re.test(h.textContent)) { card.classList.add(c); break; }
     }
+
     // Left nav items by link target (outside the timeline)
-    for (const a of document.querySelectorAll('a[href]')) {
+    for (const a of document.querySelectorAll('a[href]:not(.calmx-nav-checked)')) {
       if (a.closest('main, article')) continue;
+      a.classList.add('calmx-nav-checked');
       const href = a.getAttribute('href').replace(/^https:\/\/(x|twitter)\.com/, '');
       for (const [key, frags] of Object.entries(NAV)) {
         if (frags.some(f => href === f || href.startsWith(f + '/') || href.startsWith(f + '?'))) { a.classList.add('calmx-nav-' + key); break; }
       }
       if (/\/i\/premium|verified-choose|premium_sign_up/.test(href) && !a.className.includes('calmx-nav-')) a.classList.add('calmx-upsell');
     }
+
     // Grok buttons inside posts and floating
-    for (const b of document.querySelectorAll('[aria-label*="Grok" i], [data-icon*="grok" i]')) {
+    for (const b of document.querySelectorAll('[aria-label*="Grok" i]:not(.calmx-grok), [data-icon*="grok" i]:not(.calmx-grok)')) {
       (b.closest('button, a, [role="button"]') || b).classList.add('calmx-grok');
     }
-    // Ads
-    for (const art of document.querySelectorAll('article:not(.calmx-adchecked)')) {
-      art.classList.add('calmx-adchecked');
-      const w = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
-      let n, isAd = false;
-      while ((n = w.nextNode())) { const t = n.nodeValue.trim(); if ((t === 'Ad' || t === 'Promoted' || t === 'Mainos') && !n.parentElement.closest('[lang]:not(html)')) { isAd = true; break; } }
-      if (isAd) art.classList.add('calmx-ad');
+
+    // Floating bottom-right Messages dock fallback (in addition to [data-testid="DMDrawer"])
+    if (S.ui?.hideDmDrawer || force) {
+      const layers = document.getElementById('layers');
+      if (layers) {
+        for (const el of layers.querySelectorAll('[data-testid="DMDrawer"], div')) {
+          if (el.classList.contains('calmx-dm-drawer')) continue;
+          if (el.getAttribute('data-testid') === 'DMDrawer') { el.classList.add('calmx-dm-drawer'); continue; }
+          if (el.children.length > 0 && el.querySelector('h2, [role="heading"]')) {
+            const h = el.querySelector('h2, [role="heading"]');
+            if (h && /^messages$/i.test(h.textContent.trim())) {
+              const r = el.getBoundingClientRect();
+              if (r.width >= 260 && r.width <= 460 && r.bottom >= innerHeight - 12 && r.right >= innerWidth - 40) {
+                el.classList.add('calmx-dm-drawer');
+              }
+            }
+          }
+        }
+      }
     }
+
+    // Home "For you" tab tagging
+    if (location.pathname === '/home' && main) {
+      for (const tab of main.querySelectorAll('[role="tab"]:not(.calmx-tab-foryou), [role="tablist"] a:not(.calmx-tab-foryou), [role="tablist"] button:not(.calmx-tab-foryou)')) {
+        if (/^for you$/i.test(tab.textContent.trim())) {
+          const item = tab.closest('[role="presentation"]') || tab;
+          item.classList.add('calmx-tab-foryou');
+        }
+      }
+    }
+
+    // Inline timeline cards ("Who to follow", "Discover more", Premium)
+    if (main) scanInlineMainCells(main);
+
     if (location.pathname.startsWith('/notifications')) scanNotificationsPage();
   }
 
@@ -264,7 +576,6 @@
       if (!el || el.closest('[lang]:not(html), .calmx-nf-like, .calmx-nf-repost, .calmx-nf-follow')) continue;
       for (const [re, c] of NF) {
         if (!re.test(t)) continue;
-        // Climb to the list item: the ancestor whose parent holds several siblings
         let item = el;
         while (item.parentElement && item.parentElement !== main && item.parentElement.children.length < 3) item = item.parentElement;
         if (item.parentElement && item !== main) item.classList.add(c);
@@ -273,11 +584,24 @@
     }
   }
 
-  // Click "Following" on home / "Mentions" on notifications once per visit
+  // Click "Following" on home (always enforce when hideForYou is on, or once per visit when followingFirst is on)
+  // and "Mentions" on notifications once per visit.
   let lastPath = '';
   function autoTabs() {
-    if (location.pathname === lastPath) return;
+    if (S.paused) return;
     const path = location.pathname;
+
+    if (path === '/home' && S.ui?.hideForYou) {
+      const tabs = [...document.querySelectorAll('[role="tab"], [role="tablist"] a, [role="tablist"] button, main nav a')];
+      const following = tabs.find(t => /^following$/i.test(t.textContent.trim()));
+      if (following && following.getAttribute('aria-selected') !== 'true') {
+        following.click();
+      }
+      lastPath = path;
+      return;
+    }
+
+    if (path === lastPath) return;
     const want = path === '/home' && S.ui.followingFirst ? /^following$/i
       : path === '/notifications' && S.notifPage.mentionsFirst ? /^mentions$/i : null;
     if (!want) { lastPath = path; return; }
@@ -289,23 +613,50 @@
   }
 
   // ---------------------------------------------------------------- layout (wide & classic Twitter UI)
+  let layoutCache = { shell: null, leftbar: null, path: '', vw: 0, vh: 0, modeKey: '' };
+  function invalidateLayoutCache() {
+    layoutCache.modeKey = '';
+  }
+
   function isNarrowCap(el, minPx, maxPx) {
     if (!el || el.classList.contains('calmx-w-expand') || el.classList.contains('calmx-w-media')) return false;
     const mw = parseFloat(getComputedStyle(el).maxWidth);
     return Number.isFinite(mw) && mw >= minPx && mw <= maxPx;
   }
 
-  function tagPostLabel(btn) {
-    btn.classList.add('calmx-tweet-btn');
-    const txt = btn.textContent.trim();
+  function tagPostLabel(b) {
+    b.classList.add('calmx-tweet-btn');
+    const txt = b.textContent.trim();
     if (/^post$/i.test(txt)) {
-      // Find the innermost span/div holding the "Post" label so React's text node stays intact
-      const leaf = [...btn.querySelectorAll('span, div')].find(
+      const leaf = [...b.querySelectorAll('span, div')].find(
         e => e.children.length === 0 && /^post$/i.test(e.textContent.trim())
       );
       if (leaf) leaf.classList.add('calmx-post-to-tweet');
     } else {
-      for (const old of btn.querySelectorAll('.calmx-post-to-tweet')) old.classList.remove('calmx-post-to-tweet');
+      for (const old of b.querySelectorAll('.calmx-post-to-tweet')) old.classList.remove('calmx-post-to-tweet');
+    }
+  }
+
+  const CLASSIC_RENAMES = [
+    [/^repost$/i, 'Retweet'],
+    [/^undo repost$/i, 'Undo Retweet'],
+    [/^reposts$/i, 'Retweets'],
+    [/^posts$/i, 'Tweets'],
+  ];
+
+  function tagClassicLabel(el) {
+    if (el.classList.contains('calmx-classic-rename')) return;
+    if (el.children.length > 0 || el.closest('[lang]:not(html), [contenteditable="true"]')) return;
+    const txt = el.textContent.trim();
+    if (!txt || txt.length > 16) return;
+    for (const [re, replacement] of CLASSIC_RENAMES) {
+      if (re.test(txt)) {
+        const fs = getComputedStyle(el).fontSize;
+        if (fs && fs !== '0px') el.style.setProperty('--calmx-classic-fs', fs);
+        el.dataset.calmxClassicLabel = replacement;
+        el.classList.add('calmx-classic-rename');
+        return;
+      }
     }
   }
 
@@ -367,8 +718,8 @@
     if (!acct) {
       for (const img of rootEl.querySelectorAll('img[src*="profile_images"]')) {
         if (img.closest('main, article, [role="dialog"], nav')) continue;
-        const btn = img.closest('button, [role="button"]');
-        if (btn && (scope || btn.getBoundingClientRect().top > innerHeight * 0.6)) { acct = btn; break; }
+        const b = img.closest('button, [role="button"]');
+        if (b && (scope || b.getBoundingClientRect().top > innerHeight * 0.6)) { acct = b; break; }
       }
     }
     return acct || null;
@@ -403,7 +754,10 @@
 
   function observeLeftbar(el) {
     if (!el || el === observedLeftbar || typeof ResizeObserver !== 'function') return;
-    if (!leftbarRO) leftbarRO = new ResizeObserver(() => { if (host) requestAnimationFrame(placeLauncher); });
+    if (!leftbarRO) leftbarRO = new ResizeObserver(() => {
+      invalidateLayoutCache();
+      if (host) requestAnimationFrame(placeLauncher);
+    });
     if (observedLeftbar) leftbarRO.unobserve(observedLeftbar);
     observedLeftbar = el;
     leftbarRO.observe(el);
@@ -426,7 +780,6 @@
   function tagLeftbarVertical(leftbar, homeLink) {
     const clearAll = () => { for (const c of VBAR_CLASSES) syncClassSet(leftbar, c, null); };
 
-    // 1. Find the viewport-height pinned wrapper (fixed/sticky) holding homeLink
     let vp = null;
     for (let cur = homeLink.parentElement; cur && cur !== leftbar.parentElement; cur = cur.parentElement) {
       const pos = getComputedStyle(cur).position;
@@ -446,7 +799,6 @@
     }
     if (!vp) { clearAll(); return; }
 
-    // 2. Locate key landmarks inside vp
     const acctBtn = findAccountSwitcher(leftbar);
     const hasAcctInVp = !!(acctBtn && vp.contains(acctBtn));
     const brandLogo = [...vp.querySelectorAll('a[href="/home"], a[href="https://x.com/home"], a[aria-label="X" i], a[aria-label="Twitter" i]')]
@@ -457,7 +809,6 @@
       || null;
     const navEl = homeLink.closest('nav');
 
-    // 3. Find the vertical flex/scroll container holding the nav stack (+ optional account slot)
     let scrollContainer = null;
     if (hasAcctInVp) {
       scrollContainer = lca(homeLink, acctBtn, vp);
@@ -482,13 +833,11 @@
     }
     if (!scrollContainer) { clearAll(); return; }
 
-    // 4. Identify direct children of scrollContainer: nav stack, spacers, and optional account slot
     const directChildren = [...scrollContainer.children];
     const acctSlot = hasAcctInVp ? directChildren.find(c => c.contains(acctBtn)) || null : null;
     const scrollHomeSlot = directChildren.find(c => c.contains(homeLink)) || null;
     if (!scrollHomeSlot || scrollHomeSlot === acctSlot) { clearAll(); return; }
 
-    // Keep the Twitter/X brand logo pinned at its normal top position and center the nav items below it.
     let stackContainer = scrollContainer;
     const vstacks = new Set();
     let logoSlot = null;
@@ -549,7 +898,6 @@
     }
     if (!centeredSlots.length) { clearAll(); return; }
 
-    // 5. Collect intermediate wrappers strictly between vp and scrollContainer
     const fills = new Set();
     for (let cur = scrollContainer.parentElement; cur && cur !== vp && cur !== leftbar.parentElement; cur = cur.parentElement) {
       fills.add(cur);
@@ -569,7 +917,14 @@
     observeVScroll(scrollContainer, centeredSlots[0]);
   }
 
-  function tagShellAndSidebar(main) {
+  function tagShellAndSidebar(main, force) {
+    const modeKey = `${!!S.layout?.wide}:${!!S.ui?.focus}:${!!S.layout?.minimalAccount}`;
+    if (!force && layoutCache.shell?.isConnected && layoutCache.leftbar?.isConnected
+      && layoutCache.path === location.pathname && layoutCache.vw === innerWidth && layoutCache.vh === innerHeight
+      && layoutCache.modeKey === modeKey) {
+      return;
+    }
+
     const found = findShell(main);
     if (!found) return;
     const { shell, leftbar, mainSlot, homeLink } = found;
@@ -577,8 +932,8 @@
     mainSlot.classList.add('calmx-main-slot');
     observeLeftbar(leftbar);
 
-    // Uncap any centered ancestor of shell that restricts full-width layout
     for (let anc = shell.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
+      if (anc.classList.contains('calmx-shell-wrap')) continue;
       const mw = parseFloat(getComputedStyle(anc).maxWidth);
       if (Number.isFinite(mw) && mw >= 900 && mw <= 1500) anc.classList.add('calmx-shell-wrap');
     }
@@ -592,9 +947,9 @@
     leftbar.classList.toggle('calmx-leftbar-compact', !expanded);
 
     if (expanded) {
-      // Constrain every structural wrapper from homeLink up to leftbar (including fixed/sticky inner columns)
       for (let cur = homeLink.parentElement; cur && cur !== leftbar; cur = cur.parentElement) {
         cur.classList.add('calmx-leftbar-inner');
+        if (cur.classList.contains('calmx-leftbar-fixed')) continue;
         const cs = getComputedStyle(cur);
         const w = parseFloat(cs.width);
         const mw = parseFloat(cs.minWidth);
@@ -603,10 +958,8 @@
           cur.classList.add('calmx-leftbar-fixed');
         }
       }
-      // Also catch any sibling wrappers inside leftbar with X's fixed ~275px width
       for (const d of leftbar.querySelectorAll('div, header, nav, aside')) {
-        if (d.closest('a, button, [role="button"]')) continue;
-        if (d.classList.contains('calmx-leftbar-fixed')) continue;
+        if (d.classList.contains('calmx-leftbar-fixed') || d.closest('a, button, [role="button"]')) continue;
         const cs = getComputedStyle(d);
         const w = parseFloat(cs.width);
         const mw = parseFloat(cs.minWidth);
@@ -614,8 +967,8 @@
           d.classList.add('calmx-leftbar-inner', 'calmx-leftbar-fixed');
         }
       }
-      // Tag the sidebar Post/Tweet button independently of classicTwitter so its width always matches the compact sidebar
       for (const b of leftbar.querySelectorAll('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], a, button, [role="button"]')) {
+        if (b.classList.contains('calmx-side-compose')) continue;
         if (b.matches('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"]')
           || /^(post|tweet|julkaise)$/i.test(b.textContent.trim())) {
           b.classList.add('calmx-side-compose');
@@ -624,26 +977,28 @@
     }
 
     tagLeftbarVertical(leftbar, homeLink);
+    layoutCache = { shell, leftbar, path: location.pathname, vw: innerWidth, vh: innerHeight, modeKey };
   }
 
-  function scanLayout() {
+  let taggedComposerBox = null;
+
+  function scanLayout(force = false) {
+    if (S.paused) return;
     updateRoute();
     const L = S.layout || {};
     const split = SPLIT_ROUTE.test(location.pathname);
 
-    // Always tag classic sidebarColumn fallback so Focus / Wide both hide it
-    const sc = document.querySelector('[data-testid="sidebarColumn"]');
+    const sc = document.querySelector('[data-testid="sidebarColumn"]:not(.calmx-rightbar)');
     if (sc) sc.classList.add('calmx-rightbar');
 
     const main = document.querySelector('main');
-    // Tag outer flex shell & left sidebar for both Wide timeline and Focus mode
     if (main && !split && (L.wide || S.ui?.focus)) {
-      tagShellAndSidebar(main);
+      tagShellAndSidebar(main, force);
     }
 
     // 1. Wide timeline layout
     if (L.wide && !split && main) {
-      let primary = main.querySelector('[data-testid="primaryColumn"]');
+      let primary = main.querySelector('.calmx-primary-col, [data-testid="primaryColumn"]');
       if (!primary) {
         const anchor = main.querySelector('[role="tablist"], article');
         if (anchor) {
@@ -657,96 +1012,97 @@
       }
       if (primary) primary.classList.add('calmx-primary-col');
 
-      // Expand any width-capped structural wrappers inside main (never modals/dialogs)
       const scope = primary || main;
-      for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
-        if (el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
-        if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
+      if (force || !scope.dataset.calmxWrappersDone || layoutCache.path !== location.pathname) {
+        for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
+          if (el.classList.contains('calmx-w-expand') || el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
+          if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
+        }
+        scope.dataset.calmxWrappersDone = '1';
       }
 
-      // Inline composer: remove inner width caps and align toolbar icons left + Post/Tweet right
-      const isRowFlexSibling = (el) => {
-        const p = el?.parentElement;
-        if (!p || p.children.length < 2) return false;
-        const pcs = getComputedStyle(p);
-        if (!/flex/.test(pcs.display) || !pcs.flexDirection.startsWith('row')) return false;
-        let flowSibs = 0;
-        for (const c of p.children) {
-          const ccs = getComputedStyle(c);
-          if (ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed') continue;
-          flowSibs++;
-          if (flowSibs >= 2) return true;
-        }
-        return false;
-      };
-
-      const compSet = new Set();
-      const innerSet = new Set();
-      const flexSet = new Set();
-      const barSet = new Set();
-      const submitSet = new Set();
-
+      // Inline composer: only re-compute when composer box mounts/changes or forced
       const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
-      if (box && !box.closest('[role="dialog"], [aria-modal="true"]')) {
-        let comp = box.parentElement;
-        let submit = null;
-        while (comp && comp !== scope) {
-          submit = comp.querySelector('[data-testid="tweetButtonInline"]')
-            || [...comp.querySelectorAll('button, [role="button"]')].find(
-              b => /^(post|tweet|reply)$/i.test(b.textContent.trim())
-            );
-          if (submit) break;
-          comp = comp.parentElement;
-        }
-        if (comp && comp !== scope && submit) {
-          if (isRowFlexSibling(comp)) flexSet.add(comp);
-          else compSet.add(comp);
-          // Expand any narrow-capped ancestor between comp and scope (without touching avatar-indented columns that already reach the right edge)
-          const scopeRect = scope.getBoundingClientRect();
-          const scopeW = scopeRect.width;
-          let pAnc = comp.parentElement;
-          while (pAnc && pAnc !== scope) {
-            const pRect = pAnc.getBoundingClientRect();
-            const pW = pRect.width;
-            const gapRight = scopeRect.right - pRect.right;
-            if (isNarrowCap(pAnc, 460, 660) || (scopeW > 700 && pW >= 420 && pW <= 660 && gapRight > 40)) {
-              if (isRowFlexSibling(pAnc)) flexSet.add(pAnc);
-              else pAnc.classList.add('calmx-w-expand');
-            }
-            pAnc = pAnc.parentElement;
+      const activeBox = box && !box.closest('[role="dialog"], [aria-modal="true"]') ? box : null;
+      if (force || activeBox !== taggedComposerBox) {
+        taggedComposerBox = activeBox;
+        const isRowFlexSibling = (el) => {
+          const p = el?.parentElement;
+          if (!p || p.children.length < 2) return false;
+          const pcs = getComputedStyle(p);
+          if (!/flex/.test(pcs.display) || !pcs.flexDirection.startsWith('row')) return false;
+          let flowSibs = 0;
+          for (const c of p.children) {
+            const ccs = getComputedStyle(c);
+            if (ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed') continue;
+            flowSibs++;
+            if (flowSibs >= 2) return true;
           }
-          // Climb from submit to the toolbar row that holds both the icon buttons and the submit button
-          let bar = submit.parentElement;
-          while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
-          if (bar && bar !== comp) {
-            barSet.add(bar);
-            // Tag the direct child of bar containing submit so margin-left: auto pushes it flush right
-            let submitSlot = submit;
-            while (submitSlot.parentElement && submitSlot.parentElement !== bar) submitSlot = submitSlot.parentElement;
-            if (submitSlot.parentElement === bar) submitSet.add(submitSlot);
-            // Expand every ancestor between bar and comp so nothing caps the toolbar width
-            let anc = bar.parentElement;
-            while (anc && anc !== comp) {
-              if (isRowFlexSibling(anc)) flexSet.add(anc);
-              else innerSet.add(anc);
-              anc = anc.parentElement;
-            }
-          }
-          // Also expand ancestors of the textbox up to comp
-          let tAnc = box.parentElement;
-          while (tAnc && tAnc !== comp) {
-            if (isRowFlexSibling(tAnc)) flexSet.add(tAnc);
-            else innerSet.add(tAnc);
-            tAnc = tAnc.parentElement;
-          }
-        }
-      }
+          return false;
+        };
 
-      syncClassSet(scope, 'calmx-composer', compSet);
-      syncClassSet(scope, 'calmx-composer-inner', innerSet);
-      syncClassSet(scope, 'calmx-composer-flex', flexSet);
-      syncClassSet(scope, 'calmx-composer-bar', barSet);
-      syncClassSet(scope, 'calmx-composer-submit', submitSet);
+        const compSet = new Set();
+        const innerSet = new Set();
+        const flexSet = new Set();
+        const barSet = new Set();
+        const submitSet = new Set();
+
+        if (activeBox) {
+          let comp = activeBox.parentElement;
+          let submit = null;
+          while (comp && comp !== scope) {
+            submit = comp.querySelector('[data-testid="tweetButtonInline"]')
+              || [...comp.querySelectorAll('button, [role="button"]')].find(
+                b => /^(post|tweet|reply)$/i.test(b.textContent.trim())
+              );
+            if (submit) break;
+            comp = comp.parentElement;
+          }
+          if (comp && comp !== scope && submit) {
+            if (isRowFlexSibling(comp)) flexSet.add(comp);
+            else compSet.add(comp);
+            const scopeRect = scope.getBoundingClientRect();
+            const scopeW = scopeRect.width;
+            let pAnc = comp.parentElement;
+            while (pAnc && pAnc !== scope) {
+              const pRect = pAnc.getBoundingClientRect();
+              const pW = pRect.width;
+              const gapRight = scopeRect.right - pRect.right;
+              if (isNarrowCap(pAnc, 460, 660) || (scopeW > 700 && pW >= 420 && pW <= 660 && gapRight > 40)) {
+                if (isRowFlexSibling(pAnc)) flexSet.add(pAnc);
+                else pAnc.classList.add('calmx-w-expand');
+              }
+              pAnc = pAnc.parentElement;
+            }
+            let bar = submit.parentElement;
+            while (bar && bar !== comp && bar.querySelectorAll('button, [role="button"]').length < 3) bar = bar.parentElement;
+            if (bar && bar !== comp) {
+              barSet.add(bar);
+              let submitSlot = submit;
+              while (submitSlot.parentElement && submitSlot.parentElement !== bar) submitSlot = submitSlot.parentElement;
+              if (submitSlot.parentElement === bar) submitSet.add(submitSlot);
+              let anc = bar.parentElement;
+              while (anc && anc !== comp) {
+                if (isRowFlexSibling(anc)) flexSet.add(anc);
+                else innerSet.add(anc);
+                anc = anc.parentElement;
+              }
+            }
+            let tAnc = activeBox.parentElement;
+            while (tAnc && tAnc !== comp) {
+              if (isRowFlexSibling(tAnc)) flexSet.add(tAnc);
+              else innerSet.add(tAnc);
+              tAnc = tAnc.parentElement;
+            }
+          }
+        }
+
+        syncClassSet(scope, 'calmx-composer', compSet);
+        syncClassSet(scope, 'calmx-composer-inner', innerSet);
+        syncClassSet(scope, 'calmx-composer-flex', flexSet);
+        syncClassSet(scope, 'calmx-composer-bar', barSet);
+        syncClassSet(scope, 'calmx-composer-submit', submitSet);
+      }
 
       // Media wrappers inside tweets that X caps at ~510-600px
       for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
@@ -759,11 +1115,10 @@
       }
     }
 
-    // 2. Classic Twitter look (blue bird logo, blue "Tweet" buttons, classic blue accents)
+    // 2. Classic Twitter look (blue bird logo, blue "Tweet" buttons, "Retweet"/"Tweets" labels)
     if (L.classicTwitter) {
-      for (const a of document.querySelectorAll('a[href="/home"], a[href="https://x.com/home"]')) {
+      for (const a of document.querySelectorAll('a[href="/home"]:not(.calmx-brand-logo), a[href="https://x.com/home"]:not(.calmx-brand-logo)')) {
         if (a.closest('main')) continue;
-        // Brand logo has an svg and no visible nav text label (distinct from the "Home" nav item)
         if (a.querySelector('svg') && a.textContent.trim() === '') a.classList.add('calmx-brand-logo');
       }
       for (const b of document.querySelectorAll('a[href="/compose/post"], a[href="/compose/tweet"], [data-testid="SideNav_NewTweet_Button"], [data-testid="tweetButtonInline"], [data-testid="tweetButton"]')) {
@@ -774,17 +1129,24 @@
           if (b.closest('article')) continue;
           if (/^(post|tweet)$/i.test(b.textContent.trim())) tagPostLabel(b);
         }
+        // Profile "Posts" tab and post-detail "Reposts" stat label
+        for (const el of main.querySelectorAll('[role="tab"] span, a[href$="/retweets"] span, a[href$="/reposts"] span')) {
+          tagClassicLabel(el);
+        }
+      }
+      // Repost dropdown menu ("Repost" / "Undo repost")
+      for (const el of document.querySelectorAll('[role="menuitem"] span, [role="menuitem"] div')) {
+        tagClassicLabel(el);
       }
     }
 
     // 3. Minimal account switcher (avatar only at bottom left)
     if (L.minimalAccount) {
       const acct = findAccountSwitcher();
-      if (acct) {
+      if (acct && !acct.classList.contains('calmx-account-btn')) {
         acct.classList.add('calmx-account-btn');
         const img = acct.querySelector('img[src*="profile_images"]') || acct.querySelector('img');
         if (img) {
-          // Climb to the highest avatar-only wrapper (no text and no svg) inside acct
           let av = img;
           while (
             av.parentElement &&
@@ -794,7 +1156,6 @@
           ) {
             av = av.parentElement;
           }
-          // Walk from av up to acct, marking the kept path at every level so name, @handle, and "..." all hide
           let cur = av;
           while (cur && cur !== acct) {
             cur.classList.add('calmx-account-keep');
@@ -808,6 +1169,7 @@
 
   // ---------------------------------------------------------------- scanning
   function scan(rootNode) {
+    if (S.paused) return;
     if (rootNode.nodeType === Node.TEXT_NODE) checkText(rootNode);
     else if (rootNode.nodeType === Node.ELEMENT_NODE) {
       const w = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
@@ -820,12 +1182,25 @@
   function flush() {
     queued = false;
     const batch = pending; pending = new Set();
-    for (const n of batch) if (n.isConnected) scan(n);
+    if (!S.paused) {
+      for (const n of batch) if (n.isConnected) scan(n);
+    }
     const now = performance.now();
     if (now - lastGlobal > 250) {
       lastGlobal = now;
-      fixTitle(); scanLinks(); scanInterface(); scanLayout(); autoTabs(); if (document.body) placeLauncher();
-    } else if (!queued) { queued = true; setTimeout(flush, 260); }
+      fixTitle();
+      if (!S.paused) {
+        scanLinks();
+        scanInterface();
+        scanArticles();
+        scanLayout();
+        autoTabs();
+      }
+      if (document.body) placeLauncher();
+    } else if (!queued) {
+      queued = true;
+      setTimeout(flush, 260);
+    }
   }
   function queue(n) {
     if (n) pending.add(n);
@@ -850,7 +1225,8 @@
     obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'data-calmx-count'] });
     queue(null);
   }
-  // ---------------------------------------------------------------- persistent settings backup
+
+  // ---------------------------------------------------------------- persistent settings backup & update dot
   // Mirror settings to x.com's localStorage so preferences survive removing & re-loading unpacked ZIPs.
   const LS_KEY = 'calmx_settings_v1';
   function readBackup() {
@@ -902,22 +1278,32 @@
     apply();
   }
 
+  function syncUpdateIndicator(cache) {
+    hasUpdate = !!cache?.hasUpdate;
+    if (btn) btn.classList.toggle('has-update', hasUpdate);
+  }
+
   const initialBackup = readBackup();
   if (initialBackup) S = merge(DEFAULTS, initialBackup);
-  apply(); // saved backup or defaults immediately, before storage answers
+  apply();
   chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, true));
-  chrome.storage.onChanged.addListener(() => {
-    chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, false));
+  try {
+    chrome.storage.local.get('calmx_update_cache', (res) => syncUpdateIndicator(res?.calmx_update_cache));
+  } catch {}
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.calmx_update_cache) {
+      syncUpdateIndicator(changes.calmx_update_cache.newValue);
+      return;
+    }
+    if (area === 'sync') {
+      chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, false));
+    }
   });
 
   if (document.body) start();
   else new MutationObserver((_, o) => { if (document.body) { o.disconnect(); start(); } }).observe(root, { childList: true });
 
-  // ---------------------------------------------------------------- in-page launcher
-  // A "Calm" item that sits under X's left menu and opens the panel in a popover.
-  // It lives in its own shadow root on <html>, positioned over the menu, so nothing is
-  // inserted into X's React tree.
-
+  // ---------------------------------------------------------------- in-page launcher, quick search, peek pill & toast
   function buildLauncher() {
     host = document.createElement('div');
     host.id = 'calmx-root';
@@ -929,13 +1315,20 @@
           position: fixed; z-index: 2147483000; display: none; align-items: center; gap: 20px;
           box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 999px;
           background: transparent; color: inherit; cursor: pointer;
-          font: inherit; text-align: left; transition: background .15s;
+          font: inherit; text-align: left; transition: background .15s, opacity .15s;
         }
         .btn:hover, .btn[aria-expanded=true] { background: color-mix(in srgb, currentColor 9%, transparent); }
         .btn:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 60%, transparent); outline-offset: 2px; }
+        .btn .ico { position: relative; display: inline-flex; flex: none; }
         .btn svg { flex: none; width: 26px; height: 26px; }
         .btn.compact { justify-content: center; padding: 0; }
         .btn.compact .lbl { display: none; }
+        .btn.is-paused { opacity: 0.55; }
+        .btn.has-update .ico::after {
+          content: ""; position: absolute; top: 1px; right: 0;
+          width: 7px; height: 7px; border-radius: 50%;
+          background: #1d9bf0; box-shadow: 0 0 0 2px rgba(0,0,0,.35);
+        }
         .pop {
           position: fixed; z-index: 2147483001; display: none;
           width: 400px; border: 0; border-radius: 18px; overflow: hidden;
@@ -945,20 +1338,151 @@
           transition: opacity .16s ease, transform .2s cubic-bezier(.2,.8,.3,1);
         }
         .pop.on { opacity: 1; transform: none; }
+        .qsearch-btn {
+          position: fixed; top: 14px; right: 18px; z-index: 2147482998;
+          display: none; align-items: center; gap: 8px;
+          padding: 7px 12px; border-radius: 999px;
+          border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+          background: color-mix(in srgb, currentColor 5%, transparent);
+          backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+          color: inherit; cursor: pointer;
+          font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          opacity: 0.78; transition: opacity .15s, background .15s, border-color .15s;
+        }
+        .qsearch-btn:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
+        .qsearch-btn svg { width: 15px; height: 15px; flex: none; }
+        .qsearch-btn kbd {
+          font: 500 11px/1 ui-monospace, Menlo, monospace; opacity: 0.65;
+          padding: 2px 5px; border-radius: 4px;
+          border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        }
+        .qsearch-box {
+          position: fixed; top: 14px; right: 18px; z-index: 2147483002;
+          display: none; align-items: center; gap: 8px;
+          width: min(320px, calc(100vw - 36px));
+          padding: 8px 12px; border-radius: 999px;
+          border: 1px solid rgba(127,127,127,.35);
+          background: rgba(18, 18, 20, 0.92); color: #f5f5f5;
+          backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+          box-shadow: 0 12px 32px rgba(0,0,0,.35);
+          font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        .qsearch-box.light { background: rgba(252, 251, 248, 0.96); color: #161616; }
+        .qsearch-box svg { width: 16px; height: 16px; opacity: 0.65; flex: none; }
+        .qsearch-box input {
+          flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+          color: inherit; font: inherit;
+        }
+        .pill {
+          position: fixed; bottom: 16px; right: 18px; z-index: 2147483003;
+          display: none; align-items: center; gap: 6px;
+          padding: 6px 12px; border-radius: 999px;
+          background: rgba(18, 18, 20, 0.88); color: #f5f5f5;
+          border: 1px solid rgba(255,255,255,.14);
+          backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+          font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          pointer-events: none;
+        }
+        .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: #1d9bf0; }
         @media (prefers-reduced-motion: reduce) { .pop { transition: none; } }
       </style>
-      <button class="btn" part="btn" aria-label="calm x settings" aria-expanded="false" title="calm x">
-        <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-          <circle cx="13" cy="13" r="9.2"/>
-          <path d="M5.6 15.6h14.8M8.4 19h9.2"/>
-        </svg>
+      <button class="btn" part="btn" aria-label="calm twittuh settings" aria-expanded="false" title="calm twittuh">
+        <span class="ico">
+          <svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="13" cy="13" r="9.2"/>
+            <path d="M5.6 15.6h14.8M8.4 19h9.2"/>
+          </svg>
+        </span>
         <span class="lbl">Calm</span>
       </button>
-      <iframe class="pop" title="calm x settings"></iframe>`;
+      <iframe class="pop" title="calm twittuh settings"></iframe>
+      <button class="qsearch-btn" aria-label="Search X" title="Quick search (/)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/>
+        </svg>
+        <span>Search</span>
+        <kbd>/</kbd>
+      </button>
+      <form class="qsearch-box" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/>
+        </svg>
+        <input type="search" placeholder="Search X…" autocomplete="off" spellcheck="false" />
+      </form>
+      <div class="pill" id="peekPill"><span class="dot"></span><span>Peeking at numbers</span></div>
+      <div class="pill" id="toastPill"></div>`;
+
     btn = sh.querySelector('.btn');
     frame = sh.querySelector('.pop');
+    searchBtn = sh.querySelector('.qsearch-btn');
+    searchBox = sh.querySelector('.qsearch-box');
+    searchInput = searchBox.querySelector('input');
+    peekPill = sh.querySelector('#peekPill');
+    toastPill = sh.querySelector('#toastPill');
+
+    btn.classList.toggle('has-update', hasUpdate);
+    btn.classList.toggle('is-paused', !!S.paused);
     btn.addEventListener('click', (e) => { e.stopPropagation(); togglePanel(); });
+
+    searchBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleSearch(true); });
+    searchBox.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = searchInput.value.trim();
+      toggleSearch(false);
+      if (!q) return;
+      location.assign('/search?q=' + encodeURIComponent(q) + '&src=typed_query');
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleSearch(false); }
+    });
+
     root.append(host);
+  }
+
+  function showToast(msg) {
+    if (!toastPill) return;
+    toastPill.textContent = msg;
+    toastPill.style.display = 'inline-flex';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastPill.style.display = 'none'; }, 1600);
+  }
+
+  function toggleSearch(force) {
+    if (!searchBox || !searchBtn) return;
+    searchOpen = force ?? !searchOpen;
+    if (searchOpen) {
+      const isLight = root.dataset.calmxMode === 'light'
+        || (!root.dataset.calmxMode && !matchMedia('(prefers-color-scheme: dark)').matches);
+      searchBox.classList.toggle('light', isLight);
+      searchBtn.style.display = 'none';
+      searchBox.style.display = 'flex';
+      searchInput.value = '';
+      requestAnimationFrame(() => searchInput.focus());
+    } else {
+      searchBox.style.display = 'none';
+      placeQuickSearch();
+    }
+  }
+
+  function placeQuickSearch() {
+    if (!searchBtn || !searchBox) return;
+    const rightHidden = !S.paused && (S.layout?.wide || S.ui?.focus) && !SPLIT_ROUTE.test(location.pathname);
+    const want = rightHidden && S.layout?.quickSearch !== false && !SEARCH_ROUTE.test(location.pathname);
+    if (!want || searchOpen) {
+      if (!searchOpen) searchBtn.style.display = 'none';
+      return;
+    }
+    // Hide when viewport has little empty space on the right or a modal covers it
+    const main = document.querySelector('main');
+    const rightGap = main ? innerWidth - main.getBoundingClientRect().right : 0;
+    const modalOpen = MEDIA_MODAL_ROUTE.test(location.pathname)
+      || [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].some(d => d.getBoundingClientRect().width > 200);
+    if (rightGap < 120 || modalOpen) {
+      searchBtn.style.display = 'none';
+      return;
+    }
+    searchBtn.style.color = getComputedStyle(document.body).color;
+    searchBtn.style.display = 'inline-flex';
   }
 
   function togglePanel(force) {
@@ -978,7 +1502,6 @@
   function findMenu() {
     const home = findHomeNavLink();
     if (!home) return null;
-    // Climb to the container holding the whole menu (several links/buttons)
     let list = home.parentElement;
     while (list && list.querySelectorAll('a[href], button').length < 6) list = list.parentElement;
     if (!list) return null;
@@ -986,11 +1509,9 @@
       if (e.classList.contains('calmx-brand-logo')) return false;
       const r = e.getBoundingClientRect();
       const name = (e.getAttribute('aria-label') || e.textContent).trim();
-      // Menu items have an icon; skip the Post / compose button
       return r.width > 30 && r.height > 30 && r.height < 80 && e.querySelector('svg')
         && !/^(post|tweet|julkaise)$/i.test(name) && !/compose/.test(e.getAttribute('href') || '');
     });
-    // The last menu-sized item ("More") that sits above the Post button
     const homeR = home.getBoundingClientRect();
     const sameColumn = items.filter(e => Math.abs(e.getBoundingClientRect().left - homeR.left) < 24);
     const last = sameColumn.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).pop();
@@ -1039,7 +1560,6 @@
       const labelVisible = m.home.getBoundingClientRect().width > 84
         || !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
       const compact = !labelVisible;
-      // Open up a slot under the last menu item so the Post button moves down instead of being covered
       const addedMore = !m.last.classList.contains('calmx-more');
       if (addedMore) m.last.classList.add('calmx-more');
       const gap = Math.round(r.height + 8) + 'px';
@@ -1063,6 +1583,7 @@
       || isCoveredByModal({ left: b.left, top: b.top, right: b.left + b.width, bottom: b.top + b.height, width: b.width, height: b.height }, m?.last)) {
       btn.style.display = 'none';
       if (open) togglePanel(false);
+      placeQuickSearch();
       return;
     }
 
@@ -1075,14 +1596,23 @@
       const top = Math.max(16, Math.min(b.top + b.height - H, vh - H - 16));
       Object.assign(frame.style, { left: left + 'px', top: top + 'px', width: W + 'px', height: H + 'px' });
     }
+
+    placeQuickSearch();
+  }
+
+  function isEditable(el) {
+    if (!el || typeof el.closest !== 'function') return false;
+    return !!el.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
   }
 
   addEventListener('resize', () => {
-    scanLayout();
+    invalidateLayoutCache();
+    scanLayout(true);
     if (host) placeLauncher();
   });
   addEventListener('popstate', () => {
-    scanLayout();
+    invalidateLayoutCache();
+    scanLayout(true);
     if (host) requestAnimationFrame(placeLauncher);
   });
   addEventListener('click', () => {
@@ -1090,11 +1620,54 @@
   }, true);
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (open) togglePanel(false);
+      if (searchOpen) toggleSearch(false);
+      else if (open) togglePanel(false);
       else if (host) requestAnimationFrame(placeLauncher);
+      return;
+    }
+    if (isEditable(e.target) || (host && e.composedPath().includes(host))) return;
+
+    // Quick search shortcut ("/") when right sidebar is hidden
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey
+      && !S.paused && (S.layout?.wide || S.ui?.focus) && S.layout?.quickSearch !== false
+      && !SPLIT_ROUTE.test(location.pathname) && !SEARCH_ROUTE.test(location.pathname)) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSearch(true);
+      return;
+    }
+
+    // Master pause toggle (Alt+Shift+P)
+    if (e.altKey && e.shiftKey && e.code === 'KeyP') {
+      e.preventDefault();
+      const next = !S.paused;
+      S = merge(S, { paused: next });
+      try { chrome.storage.sync.set({ paused: next }); } catch {}
+      apply();
+      showToast(next ? 'Calm paused' : 'Calm resumed');
+      return;
+    }
+
+    // Peek at hidden numbers (hold Alt+Shift+M)
+    if (!S.paused && e.altKey && e.shiftKey && e.code === 'KeyM') {
+      e.preventDefault();
+      root.classList.add('calmx-peek');
+      if (peekPill) peekPill.style.display = 'inline-flex';
     }
   });
-  addEventListener('mousedown', (e) => { if (open && !e.composedPath().includes(host)) togglePanel(false); }, true);
+  addEventListener('keyup', () => {
+    root.classList.remove('calmx-peek');
+    if (peekPill) peekPill.style.display = 'none';
+  });
+  addEventListener('blur', () => {
+    root.classList.remove('calmx-peek');
+    if (peekPill) peekPill.style.display = 'none';
+  });
+  addEventListener('mousedown', (e) => {
+    const inHost = e.composedPath().includes(host);
+    if (open && !inHost) togglePanel(false);
+    if (searchOpen && !inHost) toggleSearch(false);
+  }, true);
   addEventListener('message', (e) => {
     if (e.origin + '/' !== chrome.runtime.getURL('')) return;
     if (e.data?.calmx === 'close') togglePanel(false);
@@ -1103,11 +1676,9 @@
       const colW = Math.max(640, Math.min(1200, Number(e.data.value) || 860));
       root.style.setProperty('--calmx-col-width', colW + 'px');
       if (host) requestAnimationFrame(placeLauncher);
+    } else if (e.data?.calmx === 'mediaHeight') {
+      const vh = Math.max(45, Math.min(85, Number(e.data.value) || 65));
+      root.style.setProperty('--calmx-media-max-h', vh + 'vh');
     }
   });
-
-  // ---------------------------------------------------------------- peek
-  addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyM') root.classList.add('calmx-peek'); });
-  addEventListener('keyup', () => root.classList.remove('calmx-peek'));
-  addEventListener('blur', () => root.classList.remove('calmx-peek'));
 })();

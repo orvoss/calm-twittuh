@@ -1,6 +1,9 @@
 // Shared by the content script and the control panel.
 globalThis.CALMX = {
+  REPO: 'orvoss/calm-twittuh',
+
   DEFAULTS: {
+    paused: false,          // master pause/bypass toggle (Alt+Shift+P)
     theme: 'x',
     fontScale: 1,
     metrics: {
@@ -23,12 +26,28 @@ globalThis.CALMX = {
     ui: {
       trends: false, whoToFollow: true, premium: true, grok: true,
       ads: true, verified: false, focus: false, followingFirst: false,
+      hideForYou: false,    // hide "For you" tab completely and keep Following active
+      discoverMore: true,   // hide "Discover more" / algorithmic filler under threads
+      hideDmDrawer: false,  // hide floating bottom-right Messages dock
+      noAutoplay: false,    // pause autoplaying feed videos until clicked
+      hideReposts: false,   // hide reposts in timeline
+      hideQuotes: false,    // hide quote tweets in timeline
+      exactDates: false,    // show exact date/time next to relative timestamps
     },
     layout: {
       wide: true,             // wide centered timeline, no right sidebar, aligned composer & bars
       width: 860,             // column width in px (640-1100)
-      classicTwitter: false,  // classic blue bird logo, "Tweet" buttons, Twitter blue accents
+      quickSearch: true,      // compact search trigger when right sidebar is hidden
+      mediaMaxHeight: false,  // cap tall media height in wide mode
+      mediaHeightVh: 65,      // max media height in vh (45-85)
+      classicTwitter: false,  // classic blue bird logo & favicon, "/ Twitter" title, "Tweet"/"Retweet"
       minimalAccount: false,  // bottom-left account switcher shows avatar only
+    },
+    links: {
+      mode: 'clean',          // 'off' | 'clean' | 'fxtwitter' | 'vxtwitter'
+    },
+    filters: {
+      mutedWords: '',         // newline-separated keywords or /regex/flags
     },
     nav: {
       grok: true, premium: true, verifiedOrgs: true, communities: false, lists: false,
@@ -41,6 +60,9 @@ globalThis.CALMX = {
     x:         { label: 'X default', mode: null },
     midnight:  { label: 'Twitter Black', note: 'Inter · OLED', mode: 'dark', style: 'sans',
                  light: '#e7e9ea', dark: '#000000', accent: '#1d9bf0',
+                 font: "'cx Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+    dim:       { label: 'Twitter Dim', note: 'Inter · Dark blue', mode: 'dark', style: 'sans',
+                 light: '#f7f9f9', dark: '#15202b', accent: '#1d9bf0',
                  font: "'cx Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
 
     editorial: { label: 'Editorial', note: 'Newsreader', mode: 'light', style: 'serif',

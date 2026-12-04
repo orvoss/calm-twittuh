@@ -1,29 +1,66 @@
 # calm twittuh
 
-A fork of [lauriparonen/calm-x](https://github.com/lauriparonen/calm-x) — a Chrome extension that lets you use the X web client with your cognitive sovereignty intact — extended with an optional wide classic Twitter UI and an OLED Twitter Black theme.
+A fork of [lauriparonen/calm-x](https://github.com/lauriparonen/calm-x) — a Chrome extension that lets you use the X web client with your cognitive sovereignty intact — extended with an optional wide classic Twitter UI, OLED Twitter themes, and a self-updating install.
 
-- **Optional wide classic Twitter UI.** Toggle **Wide timeline** (with adjustable column width, 680–1100px) to drop the right sidebar and cleanly align the feed, composer toolbar, engagement bar, and media cards; toggle **Classic Twitter look** for the classic blue bird logo, blue "Tweet" buttons, and Twitter blue composer icons; toggle **Minimal account button** for an avatar-only bottom-left switcher.
-- **Hides engagement metrics.** Replies, reposts, likes, views, bookmarks, follower counts, profile post counts and trend counts can each be turned off separately. Hold <kbd>Alt</kbd><kbd>Shift</kbd><kbd>M</kbd> to peek.
+- **Wide classic Twitter UI.** Toggle **Wide timeline** to drop the right sidebar and cleanly align the feed, composer toolbar, engagement bar, and media cards. Column width is adjustable (640–1100px). With the sidebar gone, a **quick search button** (or <kbd>/</kbd>) stands in for it. Optionally cap tall media with a max-height. **Classic Twitter look** brings back the blue bird logo and favicon, a "/ Twitter" tab title, blue "Tweet" buttons, and "Tweet", "Retweet" and "Tweets" labels. **Minimal account button** reduces the bottom-left switcher to an avatar.
+- **Hides engagement metrics.** Replies, reposts, likes, views, bookmarks, follower counts, profile post counts and trend counts can each be turned off separately. Hold <kbd>Alt</kbd><kbd>Shift</kbd><kbd>M</kbd> to peek; a small floating indicator shows while you do. **Master Pause** (<kbd>Alt</kbd><kbd>Shift</kbd><kbd>P</kbd>, or the panel's **Pause** button) switches every change off at once.
 - **Quiets the notification bell.** The bell becomes a small symbol with one unassuming dot when something's there, never a number. The count also goes from the tab title and the installed-app badge.
-- **Filters the notifications page.** "Liked your post" and "reposted your post" can be hidden, leaving replies and mentions.
-- **Cleans up the interface.** You can hide trends, "Who to follow", Premium upsells, Grok, ads and verified badges, and turn on focus mode. You can also choose which left-menu links to remove.
-- **Adds reading themes.** Thirteen themes use bundled open-source typefaces: Twitter Black (OLED), Editorial, Evening paper, Library, Moss, Nocturne, Gallery, Swiss, Riso, Dusk, Mono, Mono night and Blueprint.
+- **Filters the notifications page.** "Liked your post", "reposted your post" and "followed you" can be hidden, leaving replies and mentions.
+- **Controls feed and media.**
+  - Hide the "For you" tab (lock to Following) and the "Discover more" filler under threads.
+  - Hide "Who to follow" (inline and sidebar), ads (including late-hydrating ones), promoted trends, and reposts or quotes in the timeline.
+  - Pause video autoplay, hide the bottom-right Messages dock, and show exact timestamps.
+  - Mute keywords or `/regex/` patterns client-side.
+  - Clean copied links: strip tracking parameters, or rewrite post links to `fxtwitter` or `vxtwitter`.
+- **Cleans up the interface.** You can also hide trends, Premium upsells, Grok and verified badges, turn on focus mode, and choose which left-menu links to remove.
+- **Adds reading themes.** Fourteen themes use bundled open-source typefaces: **Twitter Black** (OLED), **Twitter Dim** (dark blue), Editorial, Evening paper, Library, Moss, Nocturne, Gallery, Swiss, Riso, Dusk, Mono, Mono night and Blueprint.
+- **Backs up your settings.** Export or import them as JSON. They're also mirrored automatically into `x.com`'s `localStorage`, so they survive removing and re-loading the extension.
 
 Settings live in a control panel. Open it from the **Calm** item under X's left menu or from the extension's toolbar icon.
 
-## Install
+## Install & Updating
 
-1. Clone this repo.
-2. Open `chrome://extensions`and turn on **Developer mode**.
-3. Click **Load unpacked** and select this folder.
+First install: clone this repo, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the folder. Then pick how you want to stay current.
+
+### 1. One permanent clone (recommended)
+
+Keep a single `git clone` folder and never remove or reinstall the extension. To update, pull and reload:
+
+```sh
+./scripts/update.sh      # macOS / Linux
+```
+
+```powershell
+.\scripts\update.ps1     # Windows
+```
+
+Both run `git pull --ff-only` and print the old and new version. Then click **Reload** in the Calm panel (under **Updates & backup**).
+
+### 2. In-panel update checker
+
+The panel checks GitHub Releases (falling back to `main`'s `manifest.json`) and shows a subtle blue dot on the Calm launcher when a newer version is out. **Download ZIP** fetches it in one click; unzip into the same folder and press **Reload**. Settings carry over.
+
+### 3. Silent background updates (optional)
+
+Releases published from a `v*` tag attach a signed `.crx` and `updates.xml` when the repo has a `CRX_PRIVATE_KEY` secret (otherwise only the ZIP). A one-time policy script lets Chrome install and update from them without any clicks:
+
+```sh
+sudo scripts/install-chrome-policy.sh --force-install    # macOS / Linux
+```
+
+```powershell
+.\scripts\install-chrome-policy.ps1 -ForceInstall        # Windows, elevated
+```
+
+Without `--force-install` / `-ForceInstall` it only allowlists the extension and GitHub as an install source. Add `--browser chromium` on Linux or macOS for Chromium, and `--uninstall` / `-Uninstall` to undo. Restart the browser and check `chrome://policy`.
 
 ## How it works
 
 X ships UI changes often, so nothing here depends on X's generated class names.
 
 - **Metrics** are found by shape and meaning. That includes the `data-engagement-action` attributes, aria labels, links to follower and quote lists, and numbers next to metric words. `content.js` tags them with `calmx-m-*` classes, and `calm.css` hides whichever categories are switched off.
-- **Themes** redefine X's own design tokens (`--x-bg-primary`, `--x-neutral-*`, `--x-blue-*`, …) from a handful of palette variables. `tokens.css` holds that mapping and `themes.css` holds the typography.
-- **The tab title** is filtered in the page's own JS world (`page-world.js`). X re-asserts its title whenever it changes. So the filter removes the count on write and hands X back its own value on read. Otherwise the two fight and freeze the page.
+- **Themes** redefine X's own design tokens (`--x-bg-primary`, `--x-neutral-*`, `--x-blue-*`, …) from a handful of palette variables. `tokens.css` holds that mapping and `themes.css` holds the typography. `layout.css` handles the wide layout.
+- **The tab title, favicon and copied links** are handled in the page's own JS world (`page-world.js`). X re-asserts its title whenever it changes. So the filter removes the count on write (and applies the classic "/ Twitter" title and favicon) and hands X back its own value on read. Otherwise the two fight and freeze the page. The same script cleans or rewrites links on copy.
 - **The in-page button and popover** live in a shadow root outside X's React tree.
 
 ## Fonts

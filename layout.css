@@ -1,12 +1,14 @@
 /* Wide & Classic Twitter UI options.
    Activated by classes on <html>:
      calmx-l-wide            wide centered timeline, no right sidebar, aligned composer & bars
-     calmx-l-classicTwitter  classic blue Twitter bird, "Tweet" buttons, Twitter blue accents
+     calmx-l-mediaMaxHeight  cap tall media height inside wide timeline
+     calmx-l-classicTwitter  classic blue Twitter bird, "Tweet"/"Retweet" labels, Twitter blue accents
      calmx-l-minimalAccount  bottom-left account switcher shows avatar only
    Column width is controlled by --calmx-col-width (default 860px). */
 
 :root {
   --calmx-col-width: 860px;
+  --calmx-media-max-h: 65vh;
   --calmx-leftbar-w: 196px;
   --calmx-leftbar-inner-w: 174px;
   --calmx-col-border: var(--x-border-divider, rgba(255, 255, 255, 0.12));
@@ -14,7 +16,15 @@
   --calmx-twitter-blue-hover: #1a8cd8;
 }
 
-/* ---------- Wide timeline ---------- */
+/* ---------- Shared 3-track shell (Wide timeline & Focus mode) ---------- */
+
+html.calmx-l-wide:not([data-calmx-route="split"]) {
+  --calmx-track-w: var(--calmx-col-width, 860px);
+}
+
+html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) {
+  --calmx-track-w: 990px;
+}
 
 /* Hide right sidebar in wide mode */
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-rightbar,
@@ -22,17 +32,16 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="sidebarColumn"] 
   display: none !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell-wrap,
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-shell-wrap {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-shell-wrap {
   width: 100% !important;
   max-width: none !important;
 }
 
 /* 3-track grid: equal left & right columns around the centered timeline so the left nav
    always centers inside the left column and adapts automatically as timeline width changes. */
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-shell {
   display: grid !important;
-  grid-template-columns: minmax(var(--calmx-leftbar-w, 196px), 1fr) minmax(0, var(--calmx-col-width, 860px)) minmax(0px, 1fr) !important;
+  grid-template-columns: minmax(var(--calmx-leftbar-w, 196px), 1fr) minmax(0, var(--calmx-track-w, 860px)) minmax(0px, 1fr) !important;
   align-items: stretch !important;
   width: 100% !important;
   max-width: none !important;
@@ -41,7 +50,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell {
   box-sizing: border-box !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar {
   grid-column: 1 !important;
   grid-row: 1 !important;
   display: flex !important;
@@ -56,7 +65,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar {
   box-sizing: border-box !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar-compact {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar-compact {
   grid-column: 1 !important;
   grid-row: 1 !important;
   display: flex !important;
@@ -68,7 +77,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar-compact {
   margin-inline: 0 !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
   min-width: 0 !important;
   max-width: 100% !important;
   margin-inline: 0 !important;
@@ -77,7 +86,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-
   box-sizing: border-box !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-fixed {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-fixed {
   width: var(--calmx-leftbar-inner-w, 174px) !important;
   max-width: var(--calmx-leftbar-inner-w, 174px) !important;
   margin-inline: auto !important;
@@ -86,37 +95,39 @@ html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-
   overflow-x: clip !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-side-compose,
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar .calmx-side-compose,
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
   width: 152px !important;
   min-width: 0 !important;
   max-width: 100% !important;
   margin-inline: 0 !important;
 }
 
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar [data-testid="SideNav_AccountSwitcher_Button"],
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-account-btn {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar [data-testid="SideNav_AccountSwitcher_Button"],
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar .calmx-account-btn {
   max-width: 100% !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
 }
 
-/* Main area & primary column: centered wide rail in column 2 */
-html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-main-slot {
   grid-column: 2 !important;
   grid-row: 1 !important;
-  width: 100% !important;
-  max-width: var(--calmx-col-width, 860px) !important;
   min-width: 0 !important;
   margin-inline: 0 !important;
-  align-items: stretch !important;
 }
 
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) main {
+  min-width: 0 !important;
+  margin-inline: 0 !important;
+}
+
+/* ---------- Wide timeline specifics ---------- */
+
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot,
 html.calmx-l-wide:not([data-calmx-route="split"]) main {
   width: 100% !important;
   max-width: var(--calmx-col-width, 860px) !important;
-  min-width: 0 !important;
-  margin-inline: 0 !important;
   align-items: stretch !important;
 }
 
@@ -222,98 +233,33 @@ html.calmx-l-wide:not([data-calmx-route="split"]) article [data-testid="quoteTwe
   max-width: 100% !important;
 }
 
-/* Focus mode (without Wide timeline): same 3-track grid around X's native 990px column */
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-shell {
-  display: grid !important;
-  grid-template-columns: minmax(var(--calmx-leftbar-w, 196px), 1fr) minmax(0, 990px) minmax(0px, 1fr) !important;
-  align-items: stretch !important;
-  width: 100% !important;
-  max-width: none !important;
-  gap: 0 !important;
-  padding-inline: 0 !important;
-  box-sizing: border-box !important;
+/* Optional media max-height cap for wide mode so portrait media stays comfortable to scroll */
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article .calmx-w-media,
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"],
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article [data-testid="videoComponent"],
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article [data-testid="videoPlayer"] {
+  max-height: var(--calmx-media-max-h, 65vh) !important;
 }
 
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar {
-  grid-column: 1 !important;
-  grid-row: 1 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  margin-inline: 0 !important;
-  padding: 0 10px !important;
-  overflow-x: clip !important;
-  box-sizing: border-box !important;
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"] > div {
+  max-height: var(--calmx-media-max-h, 65vh) !important;
+  background-size: contain !important;
+  background-position: center !important;
 }
 
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar-compact {
-  grid-column: 1 !important;
-  grid-row: 1 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  margin-inline: 0 !important;
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article [data-testid="tweetPhoto"] img,
+html.calmx-l-wide.calmx-l-mediaMaxHeight:not([data-calmx-route="split"]) article video {
+  max-height: var(--calmx-media-max-h, 65vh) !important;
+  object-fit: contain !important;
 }
 
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner {
-  min-width: 0 !important;
-  max-width: 100% !important;
-  margin-inline: 0 !important;
-  padding-inline: 0 !important;
-  align-items: flex-start !important;
-  box-sizing: border-box !important;
-}
+/* ---------- Vertical left-nav centering (logo pinned top, nav centered, account bottom) ---------- */
 
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-fixed {
-  width: var(--calmx-leftbar-inner-w, 174px) !important;
-  max-width: var(--calmx-leftbar-inner-w, 174px) !important;
-  margin-inline: auto !important;
-  left: auto !important;
-  right: auto !important;
-  overflow-x: clip !important;
-}
-
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-side-compose,
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
-  width: 152px !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  margin-inline: 0 !important;
-}
-
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar [data-testid="SideNav_AccountSwitcher_Button"],
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-account-btn {
-  max-width: 100% !important;
-  min-width: 0 !important;
-  box-sizing: border-box !important;
-}
-
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-main-slot {
-  grid-column: 2 !important;
-  grid-row: 1 !important;
-  min-width: 0 !important;
-  margin-inline: 0 !important;
-}
-
-html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) main {
-  min-width: 0 !important;
-  margin-inline: 0 !important;
-}
-
-/* Keep the Twitter/X logo at its normal top position while vertically centering the nav items,
-   Calm, and Tweet button inside the left column; anchor the account switcher at the bottom and
-   fall back to top-aligned scrolling on short viewports. */
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
   align-self: start !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfill {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfill {
   display: flex !important;
   flex-direction: column !important;
   flex: 1 1 auto !important;
@@ -322,13 +268,13 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   box-sizing: border-box !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll:not(.calmx-leftbar-vp) {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll:not(.calmx-leftbar-vp) {
   flex: 1 1 auto !important;
   height: 100% !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll,
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll,
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll {
   display: flex !important;
   flex-direction: column !important;
   min-height: 0 !important;
@@ -339,13 +285,13 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   box-sizing: border-box !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll::-webkit-scrollbar,
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll::-webkit-scrollbar {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vscroll::-webkit-scrollbar,
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vscroll::-webkit-scrollbar {
   display: none !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vp,
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vp,
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact).calmx-leftbar-vp {
   height: 100vh !important;
   height: 100dvh !important;
   max-height: 100dvh !important;
@@ -354,7 +300,7 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   box-sizing: border-box !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vstack {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vstack {
   display: flex !important;
   flex-direction: column !important;
   justify-content: flex-start !important;
@@ -364,25 +310,25 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   box-sizing: border-box !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vitem {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vitem {
   flex-grow: 0 !important;
   flex-shrink: 0 !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vshrink {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vshrink {
   height: auto !important;
   min-height: 0 !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfirst {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vfirst {
   margin-top: auto !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vlast {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vlast {
   margin-bottom: auto !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vspacer {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vspacer {
   flex: 0 0 0px !important;
   height: 0 !important;
   min-height: 0 !important;
@@ -390,7 +336,7 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
   padding: 0 !important;
 }
 
-html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vacct {
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vacct {
   flex-grow: 0 !important;
   flex-shrink: 0 !important;
   margin-top: 0 !important;
@@ -399,23 +345,14 @@ html:is(.calmx-l-wide, .calmx-u-focus:not(.calmx-l-wide)):not([data-calmx-route=
 
 /* Responsive collapse for narrower viewports */
 @media (max-width: 1023px) {
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-shell {
-    grid-template-columns: minmax(68px, 1fr) minmax(0, var(--calmx-col-width, 860px)) minmax(0px, 1fr) !important;
+  html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-shell {
+    grid-template-columns: minmax(68px, 1fr) minmax(0, var(--calmx-track-w, 860px)) minmax(0px, 1fr) !important;
   }
-  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-shell {
-    grid-template-columns: minmax(68px, 1fr) minmax(0, 990px) minmax(0px, 1fr) !important;
-  }
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner,
-  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-inner,
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-fixed,
-  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-leftbar-fixed {
+  html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar :is(.calmx-leftbar-inner, .calmx-leftbar-fixed) {
     width: auto !important;
     max-width: 68px !important;
   }
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-side-compose,
-  html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn,
-  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-side-compose,
-  html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) .calmx-leftbar .calmx-tweet-btn {
+  html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) .calmx-leftbar :is(.calmx-side-compose, .calmx-tweet-btn) {
     width: auto !important;
     max-width: 52px !important;
   }
@@ -473,7 +410,7 @@ html.calmx-l-classicTwitter .calmx-tweet-btn svg {
   fill: currentColor !important;
 }
 
-/* Replace "Post" label with "Tweet" via CSS so React's text node stays untouched */
+/* Replace "Post"/"Posts"/"Repost"/"Reposted" labels via CSS so React text nodes stay untouched */
 html.calmx-l-classicTwitter .calmx-post-to-tweet {
   font-size: 0 !important;
   line-height: 0 !important;
@@ -481,11 +418,26 @@ html.calmx-l-classicTwitter .calmx-post-to-tweet {
 
 html.calmx-l-classicTwitter .calmx-post-to-tweet::after {
   content: "Tweet";
-  font-size: 15px;
+  font-size: var(--calmx-classic-fs, 15px);
   font-weight: 700;
   line-height: 1.2;
   color: #ffffff;
   letter-spacing: -0.01em;
+}
+
+html.calmx-l-classicTwitter .calmx-leftbar .calmx-tweet-btn .calmx-post-to-tweet::after {
+  font-size: 17px;
+}
+
+html.calmx-l-classicTwitter .calmx-classic-rename {
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+html.calmx-l-classicTwitter .calmx-classic-rename::after {
+  content: attr(data-calmx-classic-label);
+  font-size: var(--calmx-classic-fs, 15px);
+  line-height: 1.25;
 }
 
 /* Composer toolbar icons in classic Twitter blue */
@@ -515,7 +467,7 @@ html.calmx-l-minimalAccount .calmx-account-row > :not(.calmx-account-keep) {
   display: none !important;
 }
 
-/* ---------- Twitter Black theme polish ---------- */
+/* ---------- Twitter Black & Twitter Dim theme polish ---------- */
 
 :root[data-calmx-theme="midnight"] {
   --calmx-col-border: rgba(255, 255, 255, 0.11);
@@ -523,4 +475,12 @@ html.calmx-l-minimalAccount .calmx-account-row > :not(.calmx-account-keep) {
 
 :root[data-calmx-theme="midnight"] article:hover {
   background-color: rgba(255, 255, 255, 0.025);
+}
+
+:root[data-calmx-theme="dim"] {
+  --calmx-col-border: rgba(56, 68, 77, 0.85);
+}
+
+:root[data-calmx-theme="dim"] article:hover {
+  background-color: rgba(255, 255, 255, 0.03);
 }
