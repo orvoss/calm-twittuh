@@ -121,6 +121,7 @@ const CACHE_TTL = 6 * 60 * 60 * 1000;
 const currentVersion = chrome.runtime.getManifest().version;
 $('#verText').textContent = 'v' + currentVersion;
 let updateResult = null;
+let updateError = '';
 
 function compareVersions(a, b) {
   const pa = String(a).replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
@@ -138,7 +139,11 @@ function renderUpdate(state) {
   const zip = $('#updZip'), rel = $('#updRelease');
   zip.hidden = rel.hidden = true;
   if (state === 'checking') { st.textContent = 'Checking…'; return; }
-  if (state === 'error' || !updateResult) { st.textContent = 'Offline / rate-limited'; return; }
+  if (state === 'error' || !updateResult) {
+    st.textContent = 'Update check failed';
+    st.title = updateError;
+    return;
+  }
   if (updateResult.hasUpdate) {
     st.textContent = `v${updateResult.latestVersion} available`;
     st.classList.add('has-update');
@@ -174,22 +179,23 @@ async function checkUpdates(force) {
       };
     } else if (res.status === 404) {
       const r2 = await fetch(`https://raw.githubusercontent.com/${REPO}/main/manifest.json`, { cache: 'no-cache' });
-      if (!r2.ok) throw new Error('manifest ' + r2.status);
+      if (!r2.ok) throw new Error(`Repo ${REPO} not found (HTTP ${r2.status}). Is it private?`);
       const m = await r2.json();
       result = {
         latestVersion: String(m.version || ''), releaseUrl: 'https://github.com/' + REPO,
         zipUrl: 'https://github.com/' + REPO + '/archive/refs/heads/main.zip',
         notes: '', source: 'manifest',
       };
-    } else throw new Error('github ' + res.status);
+    } else throw new Error(res.status === 403 || res.status === 429 ? 'GitHub rate limit hit, try again later' : `GitHub HTTP ${res.status}`);
     if (!result.latestVersion) throw new Error('no version');
     result.hasUpdate = compareVersions(result.latestVersion, currentVersion) > 0;
     result = { checkedAt: Date.now(), currentVersion, ...result };
     updateResult = result;
     try { await chrome.storage.local.set({ [CACHE_KEY]: result }); } catch {}
     renderUpdate();
-  } catch {
+  } catch (e) {
     updateResult = null;
+    updateError = e instanceof TypeError ? 'Offline or network blocked' : String(e?.message || e);
     renderUpdate('error');
   }
 }
