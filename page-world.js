@@ -99,26 +99,38 @@
 
   const origSetAttr = Element.prototype.setAttribute;
   const origGetAttr = Element.prototype.getAttribute;
-  Element.prototype.setAttribute = function (name, value) {
-    if (typeof name === 'string' && name.toLowerCase() === 'href' && isIconLink(this)) {
-      if (value !== BIRD_FAVICON) rawIconHref.set(this, String(value));
-      return origSetAttr.call(this, name, classic() ? BIRD_FAVICON : value);
-    }
-    return origSetAttr.call(this, name, value);
-  };
-  Element.prototype.getAttribute = function (name) {
-    const val = origGetAttr.call(this, name);
-    if (typeof name === 'string' && name.toLowerCase() === 'href' && isIconLink(this) && val === BIRD_FAVICON && rawIconHref.has(this)) {
-      return rawIconHref.get(this);
-    }
-    return val;
-  };
+  const wrappedLinks = new WeakSet();
+  function wrapIconLink(link) {
+    if (wrappedLinks.has(link)) return;
+    wrappedLinks.add(link);
+    Object.defineProperty(link, 'setAttribute', {
+      configurable: true,
+      value(name, value) {
+        if (typeof name === 'string' && name.toLowerCase() === 'href' && isIconLink(this)) {
+          if (value !== BIRD_FAVICON) rawIconHref.set(this, String(value));
+          return origSetAttr.call(this, name, classic() ? BIRD_FAVICON : value);
+        }
+        return origSetAttr.call(this, name, value);
+      },
+    });
+    Object.defineProperty(link, 'getAttribute', {
+      configurable: true,
+      value(name) {
+        const val = origGetAttr.call(this, name);
+        if (typeof name === 'string' && name.toLowerCase() === 'href' && isIconLink(this) && val === BIRD_FAVICON && rawIconHref.has(this)) {
+          return rawIconHref.get(this);
+        }
+        return val;
+      },
+    });
+  }
 
   function syncFavicon() {
     if (!linkHrefDesc?.get || !linkHrefDesc?.set) return;
     const links = document.querySelectorAll('link[rel*="icon"]');
     const wantClassic = classic();
     for (const link of links) {
+      wrapIconLink(link);
       const real = linkHrefDesc.get.call(link);
       if (real && real !== BIRD_FAVICON && !rawIconHref.has(link)) rawIconHref.set(link, real);
       if (wantClassic) {
@@ -138,18 +150,21 @@
     attributeFilter: ['data-calmx-bell', 'data-calmx-title', 'data-calmx-classic', 'data-calmx-paused'],
   });
 
-  // Also catch newly injected <link rel="icon"> tags in <head>
+  // Also catch newly injected or updated <link rel="icon"> tags in <head>
   const headObs = new MutationObserver((muts) => {
-    if (!classic()) return;
     for (const m of muts) {
-      for (const n of m.addedNodes) {
-        if (isIconLink(n)) { syncFavicon(); return; }
+      if (m.type === 'attributes') {
+        if (isIconLink(m.target)) { syncFavicon(); return; }
+      } else {
+        for (const n of m.addedNodes) {
+          if (isIconLink(n)) { syncFavicon(); return; }
+        }
       }
     }
   });
   const watchHead = () => {
     if (document.head) {
-      headObs.observe(document.head, { childList: true });
+      headObs.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel'] });
       syncFavicon();
       syncTitle();
     }
