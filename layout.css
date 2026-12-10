@@ -325,8 +325,17 @@ html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calm
 
 html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vitem {
   order: 0 !important;
-  flex-grow: 0 !important;
-  flex-shrink: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+/* Size the nav wrappers to their links: X's flex-basis 0 + overflow:auto otherwise
+   collapses the nav slot and clips the links out of view. */
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vnav {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
 }
 
 html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vshrink {

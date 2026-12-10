@@ -733,6 +733,7 @@
     'calmx-leftbar-vshrink',
     'calmx-leftbar-vspacer',
     'calmx-leftbar-vacct',
+    'calmx-leftbar-vnav',
   ];
 
   function syncClassSet(scope, cls, targets) {
@@ -855,6 +856,12 @@
 
     const vitems = new Set(navSlots);
     const vshrinks = new Set(navSlots.filter(el => !el.matches('a, button, [role="button"]')));
+    // Wrappers between the nav slot and the links (incl. <nav>): X gives these a 0 flex-basis
+    // and overflow:auto, which collapses the slot to 0px and clips every link out of view.
+    const vnavs = new Set();
+    for (let cur = homeLink.parentElement; cur && cur !== homeSlot; cur = cur.parentElement) {
+      if (cur.tagName === 'NAV' || cur.contains(navEl)) vnavs.add(cur);
+    }
 
     syncClassSet(leftbar, 'calmx-leftbar-vp', vp);
     syncClassSet(leftbar, 'calmx-leftbar-vfill', fills);
@@ -863,6 +870,7 @@
     syncClassSet(leftbar, 'calmx-leftbar-vshrink', vshrinks);
     syncClassSet(leftbar, 'calmx-leftbar-vspacer', spacers);
     syncClassSet(leftbar, 'calmx-leftbar-vacct', acctSlot);
+    syncClassSet(leftbar, 'calmx-leftbar-vnav', vnavs);
 
     observeVScroll(scrollContainer, navSlots[0]);
   }
@@ -1233,22 +1241,32 @@
     if (btn) btn.classList.toggle('has-update', hasUpdate);
   }
 
+  let EXT_ORIGIN = '';
+  try { EXT_ORIGIN = chrome.runtime.getURL(''); } catch {}
+  const extAlive = () => {
+    try { return Boolean(chrome?.runtime?.id); } catch { return false; }
+  };
+
   const initialBackup = readBackup();
   if (initialBackup) S = merge(DEFAULTS, initialBackup);
   apply();
-  chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, true));
+  try {
+    chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, true));
+  } catch {}
   try {
     chrome.storage.local.get('calmx_update_cache', (res) => syncUpdateIndicator(res?.calmx_update_cache));
   } catch {}
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.calmx_update_cache) {
-      syncUpdateIndicator(changes.calmx_update_cache.newValue);
-      return;
-    }
-    if (area === 'sync') {
-      chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, false));
-    }
-  });
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.calmx_update_cache) {
+        syncUpdateIndicator(changes.calmx_update_cache.newValue);
+        return;
+      }
+      if (area === 'sync') {
+        try { chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, false)); } catch {}
+      }
+    });
+  } catch {}
 
   if (document.body) start();
   else new MutationObserver((_, o) => { if (document.body) { o.disconnect(); start(); } }).observe(root, { childList: true });
@@ -1436,10 +1454,22 @@
   }
 
   function togglePanel(force) {
-    open = force ?? !open;
+    const next = force ?? !open;
+    if (next && !frame.src) {
+      if (!extAlive()) {
+        showToast('Extension reloaded — refresh the page');
+        return;
+      }
+      try {
+        frame.src = chrome.runtime.getURL('panel.html?embed');
+      } catch {
+        showToast('Extension reloaded — refresh the page');
+        return;
+      }
+    }
+    open = next;
     btn.setAttribute('aria-expanded', open);
     if (open) {
-      if (!frame.src) frame.src = chrome.runtime.getURL('panel.html?embed');
       frame.style.display = 'block';
       placeLauncher();
       requestAnimationFrame(() => frame.classList.add('on'));
@@ -1619,7 +1649,7 @@
     if (searchOpen && !inHost) toggleSearch(false);
   }, true);
   addEventListener('message', (e) => {
-    if (e.origin + '/' !== chrome.runtime.getURL('')) return;
+    if (!EXT_ORIGIN || e.origin + '/' !== EXT_ORIGIN) return;
     if (e.data?.calmx === 'close') togglePanel(false);
     else if (e.data?.calmx === 'reset') writeBackup(null);
     else if (e.data?.calmx === 'width') {
