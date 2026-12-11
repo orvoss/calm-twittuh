@@ -365,6 +365,7 @@ html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calm
   flex-shrink: 0 !important;
   margin-top: 0 !important;
   padding-top: 12px !important;
+  padding-bottom: 24px !important;
 }
 
 html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-brand-logo {
