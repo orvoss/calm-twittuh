@@ -211,14 +211,69 @@ async function showAutoUpdate() {
     el.textContent = s.result === 'error' ? `Auto-update failed ${ago}` : `Auto-update on, checked ${ago}`;
     el.title = mins > 180 ? 'Not run recently: is the scheduled job still installed?' : '';
   } catch {
-    el.textContent = 'Auto-update off';
-    el.title = 'Run scripts/install-auto-update once on this machine (see README)';
+    el.closest('.row').hidden = true;
   }
 }
 showAutoUpdate();
 
 $('#updCheck').onclick = () => checkUpdates(true);
-$('#updZip').onclick = () => { if (updateResult?.zipUrl) window.open(updateResult.zipUrl, '_blank', 'noopener'); };
+// Save the release as an unzipped folder in Downloads, then open the extensions page so
+// all that's left is Load unpacked. Same manifest "key" = same extension ID, so the new
+// folder replaces the old install and settings carry over.
+const RUNTIME_FILE = /^(manifest\.json|[^/]+\.(js|css|html)|assets\/.+|fonts\/.+)$/;
+
+function waitForDownloads(ids) {
+  const pending = new Set(ids);
+  return new Promise((resolve, reject) => {
+    const done = () => { chrome.downloads.onChanged.removeListener(onChange); };
+    const onChange = (d) => {
+      if (!pending.has(d.id) || !d.state) return;
+      if (d.state.current === 'interrupted') { done(); reject(new Error('Download interrupted')); }
+      if (d.state.current === 'complete') { pending.delete(d.id); if (!pending.size) { done(); resolve(); } }
+    };
+    chrome.downloads.onChanged.addListener(onChange);
+    chrome.downloads.search({}, (items) => {
+      for (const it of items) if (pending.has(it.id) && it.state === 'complete') pending.delete(it.id);
+      if (!pending.size) { done(); resolve(); }
+    });
+  });
+}
+
+async function downloadUnpacked() {
+  const st = $('#updStatus'), btn = $('#updZip');
+  const tag = 'v' + updateResult.latestVersion;
+  const folder = 'calm-twittuh-' + tag;
+  btn.disabled = true;
+  try {
+    st.textContent = 'Downloading…';
+    const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${tag}?recursive=1`);
+    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+    const paths = (await res.json()).tree.filter((t) => t.type === 'blob' && RUNTIME_FILE.test(t.path)).map((t) => t.path);
+    if (!paths.includes('manifest.json')) throw new Error('Release has no manifest.json');
+    paths.sort((a, b) => (a === 'manifest.json') - (b === 'manifest.json'));
+    const ids = [];
+    for (const [i, path] of paths.entries()) {
+      st.textContent = `Downloading ${i + 1}/${paths.length}…`;
+      ids.push(await chrome.downloads.download({
+        url: `https://raw.githubusercontent.com/${REPO}/${tag}/${path}`,
+        filename: `${folder}/${path}`, conflictAction: 'overwrite', saveAs: false,
+      }));
+    }
+    await waitForDownloads(ids);
+    const [m] = await chrome.downloads.search({ id: ids[ids.length - 1] });
+    const dir = m?.filename ? m.filename.replace(/[\\/]manifest\.json$/, '') : 'Downloads/' + folder;
+    try { await navigator.clipboard.writeText(dir); } catch {}
+    st.textContent = `Saved to ${dir} (path copied). Click Load unpacked and pick it.`;
+    chrome.tabs.create({ url: 'chrome://extensions' });
+  } catch (e) {
+    st.textContent = 'Download failed';
+    st.title = String(e?.message || e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('#updZip').onclick = () => { if (updateResult?.hasUpdate) downloadUnpacked(); };
 $('#updReload').onclick = () => chrome.runtime.reload();
 
 // ---- Backup ----
