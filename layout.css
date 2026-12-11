@@ -328,9 +328,16 @@ html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calm
   flex: 0 0 auto !important;
 }
 
-/* Size the nav wrappers to their links: X's flex-basis 0 + overflow:auto otherwise
-   collapses the nav slot and clips the links out of view. */
+/* Size the nav wrappers to their links: X positions <nav> absolutely inside a 0-height,
+   flex-basis 0 slot with overflow:auto, which clips the links and leaves them out of the
+   centering math. Put them back in flow so the slot grows to fit them. */
+html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vitem {
+  contain: none !important;
+}
+
 html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) :is(.calmx-leftbar, .calmx-leftbar-compact) .calmx-leftbar-vnav {
+  position: relative !important;
+  inset: auto !important;
   flex: 0 0 auto !important;
   height: auto !important;
   min-height: 0 !important;
