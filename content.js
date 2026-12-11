@@ -5,6 +5,7 @@
 (() => {
   const { DEFAULTS, THEMES, GLYPHS, NAV, merge } = globalThis.CALMX;
   const root = document.documentElement;
+  try { root.dataset.calmxVersion = chrome.runtime.getManifest().version; } catch {}
   let S = DEFAULTS;
   let host, btn, frame, peekPill, toastPill, searchBtn, searchBox, searchInput;
   let open = false, searchOpen = false, hasUpdate = false, toastTimer = null;
@@ -747,12 +748,14 @@
     }
   }
 
+  let slotHeightTargets = [];
   let leftbarRO = null, observedLeftbar = null, observedNavEl = null, vscrollEl = null;
   const onVScroll = () => { if (host) requestAnimationFrame(placeLauncher); };
 
   function observeLeftbar(el) {
     if (!el || el === observedLeftbar || typeof ResizeObserver !== 'function') return;
     if (!leftbarRO) leftbarRO = new ResizeObserver(() => {
+      syncSlotHeights();
       invalidateLayoutCache();
       if (host) requestAnimationFrame(placeLauncher);
     });
@@ -768,7 +771,7 @@
       if (vscrollEl) vscrollEl.addEventListener('scroll', onVScroll, { passive: true });
     }
     if (navEl && navEl !== observedNavEl && typeof ResizeObserver === 'function') {
-      if (!leftbarRO) leftbarRO = new ResizeObserver(() => { if (host) requestAnimationFrame(placeLauncher); });
+      if (!leftbarRO) leftbarRO = new ResizeObserver(() => { syncSlotHeights(); if (host) requestAnimationFrame(placeLauncher); });
       if (observedNavEl) leftbarRO.unobserve(observedNavEl);
       observedNavEl = navEl;
       leftbarRO.observe(navEl);
@@ -776,7 +779,11 @@
   }
 
   function tagLeftbarVertical(leftbar, homeLink) {
-    const clearAll = () => { for (const c of VBAR_CLASSES) syncClassSet(leftbar, c, null); };
+    const clearAll = () => {
+      for (const c of VBAR_CLASSES) syncClassSet(leftbar, c, null);
+      for (const el of slotHeightTargets) el.style.removeProperty('min-height');
+      slotHeightTargets = [];
+    };
 
     let vp = null;
     for (let cur = homeLink.parentElement; cur && cur !== leftbar.parentElement; cur = cur.parentElement) {
@@ -872,7 +879,22 @@
     syncClassSet(leftbar, 'calmx-leftbar-vacct', acctSlot);
     syncClassSet(leftbar, 'calmx-leftbar-vnav', vnavs);
 
-    observeVScroll(scrollContainer, navSlots[0]);
+    for (const el of slotHeightTargets) if (!navSlots.includes(el)) el.style.removeProperty('min-height');
+    slotHeightTargets = navSlots;
+    syncSlotHeights();
+    observeVScroll(scrollContainer, navEl && homeSlot.contains(navEl) ? navEl : homeSlot);
+  }
+
+  // X lays the nav links out of flow inside a 0-height slot, so the slot adds nothing to
+  // the centering stack and the links hang below the logo. Pin each slot's min-height to
+  // its content height (measured with the pin cleared, so it can also shrink).
+  function syncSlotHeights() {
+    for (const el of slotHeightTargets) {
+      if (!el.isConnected) continue;
+      el.style.removeProperty('min-height');
+      const h = el.scrollHeight, own = el.getBoundingClientRect().height;
+      if (h > own + 1) el.style.setProperty('min-height', h + 'px', 'important');
+    }
   }
 
   function tagShellAndSidebar(main, force) {
