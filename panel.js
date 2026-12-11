@@ -200,6 +200,23 @@ async function checkUpdates(force) {
   }
 }
 
+async function showAutoUpdate() {
+  const el = $('#autoStatus');
+  try {
+    const res = await fetch(chrome.runtime.getURL('auto-update.json'), { cache: 'no-store' });
+    if (!res.ok) throw 0;
+    const s = await res.json();
+    const mins = Math.round((Date.now() - s.checkedAt) / 60000);
+    const ago = mins < 1 ? 'just now' : mins < 60 ? `${mins}m ago` : mins < 2880 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+    el.textContent = s.result === 'error' ? `Auto-update failed ${ago}` : `Auto-update on, checked ${ago}`;
+    el.title = mins > 180 ? 'Not run recently: is the scheduled job still installed?' : '';
+  } catch {
+    el.textContent = 'Auto-update off';
+    el.title = 'Run scripts/install-auto-update once on this machine (see README)';
+  }
+}
+showAutoUpdate();
+
 $('#updCheck').onclick = () => checkUpdates(true);
 $('#updZip').onclick = () => { if (updateResult?.zipUrl) window.open(updateResult.zipUrl, '_blank', 'noopener'); };
 $('#updReload').onclick = () => chrome.runtime.reload();

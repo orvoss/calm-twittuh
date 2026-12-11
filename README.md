@@ -20,7 +20,19 @@ Settings live in a control panel. Open it from the **Calm** item under X's left 
 
 ## Install & Updating
 
-First install: clone this repo, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the folder. Then pick how you want to stay current.
+First install: clone this repo, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the folder. Then turn on automatic updates once on that machine:
+
+```sh
+scripts/install-auto-update.sh          # macOS / Linux (no sudo)
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-auto-update.ps1   # Windows (no admin)
+```
+
+This runs `scripts/update.*` at login and every hour (launchd / systemd user timer / Task Scheduler). It does a `git pull` for a git clone, otherwise it downloads the latest release ZIP and copies it over the folder. The extension sees the new version on disk within a minute and reloads itself. Refresh open x.com tabs to pick it up. The panel shows **Auto-update on, checked …** when the job is running. On macOS, keep the folder outside Desktop, Documents and Downloads, which background jobs can't read without Full Disk Access. Remove it with `--uninstall` / `-Uninstall`.
+
+The other ways to stay current:
 
 ### 1. One permanent clone (recommended)
 

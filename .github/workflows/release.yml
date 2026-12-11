@@ -47,6 +47,7 @@ jobs:
           cp ./*.js ./*.css ./*.html dist/unpacked/
           [ -d assets ] && cp -r assets dist/unpacked/
           [ -d fonts ] && cp -r fonts dist/unpacked/
+          cp -r scripts dist/unpacked/
           ls -R dist/unpacked | head -50
 
       - name: Package zip (manifest.json at archive root)
