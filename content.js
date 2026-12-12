@@ -510,10 +510,11 @@
 
     for (const aside of document.querySelectorAll('aside:not(.calmx-aside-checked)')) {
       if (mainRight === null) mainRight = main ? main.getBoundingClientRect().right : Infinity;
+      const inMainSlotRight = !!(aside.closest('.calmx-main-slot') && !aside.closest('main'));
       const r = aside.getBoundingClientRect();
-      if (r.width) {
+      if (inMainSlotRight || r.width) {
         aside.classList.add('calmx-aside-checked');
-        if (r.left >= mainRight - 4) aside.classList.add('calmx-rightbar');
+        if (inMainSlotRight || r.left >= mainRight - 4) aside.classList.add('calmx-rightbar');
       }
     }
 
@@ -977,7 +978,38 @@
     layoutCache = { shell, leftbar, path: location.pathname, vw: innerWidth, vh: innerHeight, modeKey };
   }
 
+  const STRUCTURAL_WRAP_TAGS = new Set(['DIV', 'SECTION', 'MAIN', 'HEADER', 'NAV', 'FORM']);
+  const SKIP_WRAP_ROLES = new Set(['dialog', 'menu', 'listbox', 'tooltip']);
+
+  function hasMultiTrackGrid(el) {
+    const cs = getComputedStyle(el);
+    if (!cs.display.includes('grid')) return false;
+    const gtc = cs.gridTemplateColumns;
+    return !!gtc && gtc !== 'none' && gtc.trim().split(/\s+/).length >= 2;
+  }
+
+  // Walk structural wrappers inside the timeline column at any depth (stopping before
+  // tweets, sidebars, lists of items, dialogs, and SVGs) so deep 600px caps around <ul>
+  // or tab/composer wrappers expand to --calmx-col-width.
+  function expandWideWrappers(scope) {
+    const stack = [...scope.children];
+    while (stack.length) {
+      const el = stack.pop();
+      const tag = el.tagName;
+      if (tag === 'ARTICLE' || tag === 'ASIDE' || tag === 'SVG' || tag === 'SCRIPT' || tag === 'STYLE') continue;
+      const role = el.getAttribute('role');
+      if (SKIP_WRAP_ROLES.has(role) || el.getAttribute('aria-modal') === 'true') continue;
+      if (!el.classList.contains('calmx-composer-flex') && isNarrowCap(el, 500, 660)) {
+        el.classList.add('calmx-w-expand');
+      }
+      if (STRUCTURAL_WRAP_TAGS.has(tag)) {
+        for (let i = el.children.length - 1; i >= 0; i--) stack.push(el.children[i]);
+      }
+    }
+  }
+
   let taggedComposerBox = null;
+  let taggedComposerScopeW = 0;
 
   function scanLayout(force = false) {
     if (S.paused) return;
@@ -997,32 +1029,58 @@
     if (L.wide && !split && main) {
       let primary = main.querySelector('.calmx-primary-col, [data-testid="primaryColumn"]');
       if (!primary) {
+        const onlyChild = main.children.length === 1 ? main.firstElementChild : null;
+        if (onlyChild && onlyChild.tagName === 'DIV'
+          && !onlyChild.querySelector('.calmx-rightbar, [data-testid="sidebarColumn"], aside')
+          && onlyChild.querySelector('[role="tablist"], article, section')) {
+          primary = onlyChild;
+        }
+      }
+      if (!primary) {
         const anchor = main.querySelector('[role="tablist"], article');
         if (anchor) {
           let cur = anchor.parentElement;
           while (cur && cur !== main) {
             const mw = parseFloat(getComputedStyle(cur).maxWidth);
-            if (Number.isFinite(mw) && mw >= 520 && mw <= 680) primary = cur;
+            if (Number.isFinite(mw) && mw >= 520 && mw <= 680
+              && !cur.querySelector('.calmx-rightbar, [data-testid="sidebarColumn"], aside')) {
+              primary = cur;
+            }
             cur = cur.parentElement;
           }
         }
       }
       if (primary) primary.classList.add('calmx-primary-col');
 
-      const scope = primary || main;
-      if (force || !scope.dataset.calmxWrappersDone || layoutCache.path !== location.pathname) {
-        for (const el of scope.querySelectorAll(':scope > div, :scope > div > div, :scope > section, [role="tablist"]')) {
-          if (el.classList.contains('calmx-w-expand') || el.closest('[role="dialog"], [aria-modal="true"], article, aside')) continue;
-          if (isNarrowCap(el, 500, 660)) el.classList.add('calmx-w-expand');
+      // Collapse any multi-column grid or narrow cap between primary and .calmx-main-slot
+      for (let cur = (primary || main).parentElement; cur && cur !== document.body && !cur.classList.contains('calmx-shell'); cur = cur.parentElement) {
+        if (!cur.classList.contains('calmx-main-slot') && !cur.classList.contains('calmx-wide-grid') && hasMultiTrackGrid(cur)) {
+          cur.classList.add('calmx-wide-grid');
         }
-        scope.dataset.calmxWrappersDone = '1';
+        if (cur !== main && !cur.classList.contains('calmx-main-slot') && isNarrowCap(cur, 500, 660)) {
+          cur.classList.add('calmx-w-expand');
+        }
+        if (cur.classList.contains('calmx-main-slot')) break;
       }
 
-      // Inline composer: only re-compute when composer box mounts/changes or forced
+      const scope = primary || main;
+      let hasNewStructural = false;
+      for (const el of scope.querySelectorAll('section:not(.calmx-w-seen), ul:not(.calmx-w-seen), [role="tablist"]:not(.calmx-w-seen)')) {
+        el.classList.add('calmx-w-seen');
+        if (!el.closest('article, aside, [role="dialog"], [aria-modal="true"]')) hasNewStructural = true;
+      }
+      if (force || scope.dataset.calmxWrappersPath !== location.pathname || hasNewStructural) {
+        expandWideWrappers(scope);
+        scope.dataset.calmxWrappersPath = location.pathname;
+      }
+
+      // Inline composer: only re-compute when composer box mounts/changes, column width shifts, or forced
       const box = scope.querySelector('[data-testid="tweetTextarea_0"], [contenteditable="true"][role="textbox"], [contenteditable="true"]');
       const activeBox = box && !box.closest('[role="dialog"], [aria-modal="true"]') ? box : null;
-      if (force || activeBox !== taggedComposerBox) {
+      const curScopeW = activeBox ? scope.getBoundingClientRect().width : 0;
+      if (force || activeBox !== taggedComposerBox || (activeBox && Math.abs(curScopeW - taggedComposerScopeW) > 40)) {
         taggedComposerBox = activeBox;
+        taggedComposerScopeW = curScopeW;
         const isRowFlexSibling = (el) => {
           const p = el?.parentElement;
           if (!p || p.children.length < 2) return false;
