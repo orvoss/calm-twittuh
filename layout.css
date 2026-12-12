@@ -28,7 +28,9 @@ html.calmx-u-focus:not(.calmx-l-wide):not([data-calmx-route="split"]) {
 
 /* Hide right sidebar in wide mode */
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-rightbar,
-html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="sidebarColumn"] {
+html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="sidebarColumn"],
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot > aside,
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot > :not(main):has(aside, [data-testid="sidebarColumn"]) {
   display: none !important;
 }
 
@@ -124,11 +126,24 @@ html:is(.calmx-l-wide, .calmx-u-focus):not([data-calmx-route="split"]) main {
 
 /* ---------- Wide timeline specifics ---------- */
 
+/* X lays out the main slot as a 2-track grid (e.g. 600px 500px for main + sidebar).
+   Collapse it to a single full-width track once the right sidebar is hidden. */
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot,
+html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-wide-grid {
+  grid-template-columns: minmax(0, 1fr) !important;
+  column-gap: 0 !important;
+}
+
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-main-slot,
 html.calmx-l-wide:not([data-calmx-route="split"]) main {
   width: 100% !important;
   max-width: var(--calmx-col-width, 860px) !important;
   align-items: stretch !important;
+}
+
+html.calmx-l-wide:not([data-calmx-route="split"]) main {
+  grid-column: 1 !important;
+  flex: 1 1 auto !important;
 }
 
 html.calmx-l-wide:not([data-calmx-route="split"]) main > div,
@@ -144,6 +159,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] 
   width: 100% !important;
   max-width: var(--calmx-col-width, 860px) !important;
   min-width: 0 !important;
+  flex: 1 1 auto !important;
   margin-inline: 0 !important;
   border-inline: 1px solid var(--calmx-col-border) !important;
   box-sizing: border-box !important;
@@ -153,6 +169,7 @@ html.calmx-l-wide:not([data-calmx-route="split"]) [data-testid="primaryColumn"] 
 html.calmx-l-wide:not([data-calmx-route="split"]) .calmx-w-expand {
   max-width: var(--calmx-col-width, 860px) !important;
   width: 100% !important;
+  min-width: 0 !important;
 }
 
 /* Frosted sticky top tab bar */
