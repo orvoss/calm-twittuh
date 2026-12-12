@@ -110,6 +110,7 @@ mw.onblur = saveMuted;
 
 // Platform-aware shortcut hint
 const isMac = navigator.userAgentData?.platform === 'macOS' || /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+const isWin = navigator.userAgentData?.platform === 'Windows' || /Win/i.test(navigator.platform || navigator.userAgent);
 const keys = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const mod = isMac ? keys('⌥', '⇧') : keys('Alt', 'Shift');
 $('#kbdHint').innerHTML = `Hold ${mod}<kbd>M</kbd> on x.com to peek at the numbers. ${mod}<kbd>P</kbd> to pause.`;
@@ -217,63 +218,129 @@ async function showAutoUpdate() {
 showAutoUpdate();
 
 $('#updCheck').onclick = () => checkUpdates(true);
-// Save the release as an unzipped folder in Downloads, then open the extensions page so
-// all that's left is Load unpacked. Same manifest "key" = same extension ID, so the new
-// folder replaces the old install and settings carry over.
+// Save the release as an unzipped folder in Downloads on macOS/Linux, or as the
+// release ZIP on Windows (where Chrome rewrites text/plain files to .txt and flags
+// individual .js downloads as dangerous), then open chrome://extensions. Same manifest
+// "key" = same extension ID, so loading the new folder replaces the old install and
+// settings carry over.
 const RUNTIME_FILE = /^(manifest\.json|[^/]+\.(js|css|html)|assets\/.+|fonts\/.+)$/;
 
 function waitForDownloads(ids) {
   const pending = new Set(ids);
   return new Promise((resolve, reject) => {
-    const done = () => { chrome.downloads.onChanged.removeListener(onChange); };
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      chrome.downloads.onChanged.removeListener(onChange);
+      err ? reject(err) : resolve();
+    };
     const onChange = (d) => {
       if (!pending.has(d.id) || !d.state) return;
-      if (d.state.current === 'interrupted') { done(); reject(new Error('Download interrupted')); }
-      if (d.state.current === 'complete') { pending.delete(d.id); if (!pending.size) { done(); resolve(); } }
+      if (d.state.current === 'interrupted') {
+        finish(new Error(d.error?.current || 'Download interrupted'));
+      } else if (d.state.current === 'complete') {
+        pending.delete(d.id);
+        if (!pending.size) finish();
+      }
     };
     chrome.downloads.onChanged.addListener(onChange);
     chrome.downloads.search({}, (items) => {
-      for (const it of items) if (pending.has(it.id) && it.state === 'complete') pending.delete(it.id);
-      if (!pending.size) { done(); resolve(); }
+      for (const it of items) {
+        if (!pending.has(it.id)) continue;
+        if (it.state === 'interrupted') return finish(new Error(it.error || 'Download interrupted'));
+        if (it.state === 'complete') pending.delete(it.id);
+      }
+      if (!pending.size) finish();
     });
   });
 }
 
-async function downloadUnpacked() {
-  const st = $('#updStatus'), btn = $('#updZip');
+async function downloadZip() {
+  const st = $('#updStatus');
   const tag = 'v' + updateResult.latestVersion;
+  const zipName = `calm-twittuh-${tag}.zip`;
+  const url = updateResult.zipUrl || `https://github.com/${REPO}/releases/download/${tag}/${zipName}`;
+  st.textContent = 'Downloading ZIP…';
+  const id = await chrome.downloads.download({
+    url,
+    filename: zipName,
+    conflictAction: 'overwrite',
+    saveAs: false,
+  });
+  await waitForDownloads([id]);
+  const [item] = await chrome.downloads.search({ id });
+  const zipPath = item?.filename || `Downloads\\${zipName}`;
+  const dir = zipPath.replace(/\.zip$/i, '');
+  try { await navigator.clipboard.writeText(dir); } catch {}
+  st.textContent = `Saved ${zipName} — extract it, then click Load unpacked and pick the folder.`;
+  st.title = zipPath;
+  chrome.tabs.create({ url: 'chrome://extensions' });
+  try { chrome.downloads.show(id); } catch {}
+}
+
+async function downloadUnpacked() {
+  const st = $('#updStatus');
+  const tag = 'v' + updateResult.latestVersion;
+  const ref = updateResult.source === 'release' ? tag : 'main';
   const folder = 'calm-twittuh-' + tag;
-  btn.disabled = true;
+  st.textContent = 'Downloading…';
+  const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${ref}?recursive=1`);
+  if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+  const paths = (await res.json()).tree.filter((t) => t.type === 'blob' && RUNTIME_FILE.test(t.path)).map((t) => t.path);
+  if (!paths.includes('manifest.json')) throw new Error('Release has no manifest.json');
+  paths.sort((a, b) => (a === 'manifest.json') - (b === 'manifest.json'));
+  const ids = [];
+  const blobUrls = [];
   try {
-    st.textContent = 'Downloading…';
-    const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${tag}?recursive=1`);
-    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-    const paths = (await res.json()).tree.filter((t) => t.type === 'blob' && RUNTIME_FILE.test(t.path)).map((t) => t.path);
-    if (!paths.includes('manifest.json')) throw new Error('Release has no manifest.json');
-    paths.sort((a, b) => (a === 'manifest.json') - (b === 'manifest.json'));
-    const ids = [];
-    for (const [i, path] of paths.entries()) {
-      st.textContent = `Downloading ${i + 1}/${paths.length}…`;
+    let done = 0;
+    const blobs = new Array(paths.length);
+    for (let i = 0; i < paths.length; i += 6) {
+      await Promise.all(paths.slice(i, i + 6).map(async (path, off) => {
+        const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/${path}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status} for ${path}`);
+        // Use octet-stream so Chromium keeps the requested extension instead of
+        // rewriting raw.githubusercontent.com's text/plain responses to .txt.
+        blobs[i + off] = new Blob([await r.arrayBuffer()], { type: 'application/octet-stream' });
+        st.textContent = `Downloading ${++done}/${paths.length}…`;
+      }));
+    }
+    for (let i = 0; i < paths.length; i++) {
+      const blobUrl = URL.createObjectURL(blobs[i]);
+      blobUrls.push(blobUrl);
       ids.push(await chrome.downloads.download({
-        url: `https://raw.githubusercontent.com/${REPO}/${tag}/${path}`,
-        filename: `${folder}/${path}`, conflictAction: 'overwrite', saveAs: false,
+        url: blobUrl,
+        filename: `${folder}/${paths[i]}`, conflictAction: 'overwrite', saveAs: false,
       }));
     }
     await waitForDownloads(ids);
-    const [m] = await chrome.downloads.search({ id: ids[ids.length - 1] });
-    const dir = m?.filename ? m.filename.replace(/[\\/]manifest\.json$/, '') : 'Downloads/' + folder;
-    try { await navigator.clipboard.writeText(dir); } catch {}
-    st.textContent = `Saved to ${dir} (path copied). Click Load unpacked and pick it.`;
-    chrome.tabs.create({ url: 'chrome://extensions' });
+  } finally {
+    for (const u of blobUrls) URL.revokeObjectURL(u);
+  }
+  const [m] = await chrome.downloads.search({ id: ids[ids.length - 1] });
+  const dir = m?.filename ? m.filename.replace(/[\\/]manifest\.json$/, '') : 'Downloads/' + folder;
+  try { await navigator.clipboard.writeText(dir); } catch {}
+  st.textContent = `Saved to ${dir} (path copied). Click Load unpacked and pick it.`;
+  st.title = dir;
+  chrome.tabs.create({ url: 'chrome://extensions' });
+}
+
+async function downloadUpdate() {
+  const st = $('#updStatus'), btn = $('#updZip');
+  btn.disabled = true;
+  try {
+    if (isWin) await downloadZip();
+    else await downloadUnpacked();
   } catch (e) {
-    st.textContent = 'Download failed';
-    st.title = String(e?.message || e);
+    const msg = String(e?.message || e);
+    st.textContent = `Download failed (${msg})`;
+    st.title = msg;
   } finally {
     btn.disabled = false;
   }
 }
 
-$('#updZip').onclick = () => { if (updateResult?.hasUpdate) downloadUnpacked(); };
+$('#updZip').onclick = () => { if (updateResult?.hasUpdate) downloadUpdate(); };
 $('#updReload').onclick = () => chrome.runtime.reload();
 
 // ---- Backup ----
