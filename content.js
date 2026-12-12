@@ -394,34 +394,51 @@
   }
 
   // ---------------------------------------------------------------- video autoplay control
+  // X re-creates / swaps the <video> element when playback starts (poster -> stream, quality switch),
+  // and its play overlay is not always inside the <video>. So we remember the tweet (article) the user
+  // interacted with, not just the exact element, otherwise the fresh element gets paused right away.
   const userAllowedVideos = new WeakSet();
+  const userAllowedArticles = new WeakSet();
+  const GESTURE_WINDOW_MS = 5000;
+  let lastGesture = { article: null, at: 0 };
 
-  function markVideoAllowed(target) {
+  function noteGesture(target) {
     if (!target || typeof target.closest !== 'function') return;
-    const wrap = target.closest('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]');
+    const article = target.closest('article');
+    lastGesture = { article, at: Date.now() };
+    const wrap = target.closest('video, [data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid="playButton"]');
     if (!wrap) return;
+    if (article) userAllowedArticles.add(article);
     if (wrap.tagName === 'VIDEO') userAllowedVideos.add(wrap);
     else for (const v of wrap.querySelectorAll('video')) userAllowedVideos.add(v);
   }
 
-  document.addEventListener('pointerdown', (e) => markVideoAllowed(e.target), true);
-  document.addEventListener('click', (e) => markVideoAllowed(e.target), true);
+  function isUserAllowed(v) {
+    if (userAllowedVideos.has(v)) return true;
+    const article = v.closest('article');
+    if (article && userAllowedArticles.has(article)) return true;
+    if (article && lastGesture.article === article && Date.now() - lastGesture.at < GESTURE_WINDOW_MS) return true;
+    return false;
+  }
+
+  document.addEventListener('pointerdown', (e) => noteGesture(e.target), true);
+  document.addEventListener('click', (e) => noteGesture(e.target), true);
   document.addEventListener('keydown', (e) => {
-    if (e.key === ' ' || e.key === 'Enter') markVideoAllowed(e.target);
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'k') noteGesture(e.target);
   }, true);
 
   document.addEventListener('play', (e) => {
     if (S.paused || !S.ui?.noAutoplay) return;
     const v = e.target;
     if (!(v instanceof HTMLVideoElement)) return;
-    if (userAllowedVideos.has(v)) return;
     if (!v.closest('article') || v.closest('[role="dialog"], [aria-modal="true"]')) return;
+    if (isUserAllowed(v)) { userAllowedVideos.add(v); return; }
     v.pause();
   }, true);
 
   function pausePlayingFeedVideos() {
     for (const v of document.querySelectorAll('article video')) {
-      if (userAllowedVideos.has(v) || v.closest('[role="dialog"], [aria-modal="true"]')) continue;
+      if (isUserAllowed(v) || v.closest('[role="dialog"], [aria-modal="true"]')) continue;
       if (!v.paused) v.pause();
     }
   }
