@@ -50,7 +50,7 @@ Both run `git pull --ff-only` and print the old and new version. Then click **Re
 
 ### 2. In-panel update checker
 
-The panel checks GitHub Releases (falling back to `main`'s `manifest.json`) and shows a subtle blue dot on the Calm launcher when a newer version is out. **Download update** saves the new version as an unzipped folder in Downloads (`calm-twittuh-vX.Y.Z`), copies its path and opens `chrome://extensions`: click **Load unpacked** and pick that folder. It replaces the old install (same extension ID), so settings carry over.
+The panel checks GitHub Releases (falling back to `main`'s `manifest.json`) and shows a subtle blue dot on the Calm launcher when a newer version is out. On macOS and Linux, **Download update** saves the new version as an unzipped folder in Downloads (`calm-twittuh-vX.Y.Z`), copies its path and opens `chrome://extensions`: click **Load unpacked** and pick that folder. On Windows, Chrome blocks individual `.js` downloads, so **Download update** saves the release ZIP (`calm-twittuh-vX.Y.Z.zip`), reveals it in File Explorer and opens `chrome://extensions`: extract the ZIP and pick the folder with **Load unpacked**. Either way it replaces the old install (same extension ID), so settings carry over.
 
 ### 3. Silent background updates (optional)
 
