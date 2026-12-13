@@ -110,7 +110,6 @@ mw.onblur = saveMuted;
 
 // Platform-aware shortcut hint
 const isMac = navigator.userAgentData?.platform === 'macOS' || /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-const isWin = navigator.userAgentData?.platform === 'Windows' || /Win/i.test(navigator.platform || navigator.userAgent);
 const keys = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const mod = isMac ? keys('⌥', '⇧') : keys('Alt', 'Shift');
 $('#kbdHint').innerHTML = `Hold ${mod}<kbd>M</kbd> on x.com to peek at the numbers. ${mod}<kbd>P</kbd> to pause.`;
@@ -218,12 +217,11 @@ async function showAutoUpdate() {
 showAutoUpdate();
 
 $('#updCheck').onclick = () => checkUpdates(true);
-// Save the release as an unzipped folder in Downloads on macOS/Linux, or as the
-// release ZIP on Windows (where Chrome rewrites text/plain files to .txt and flags
-// individual .js downloads as dangerous), then open chrome://extensions. Same manifest
+// Save the release ZIP to Downloads, reveal it and open chrome://extensions. Downloading
+// loose files doesn't work: Chrome renames .js/.json/.css/.html downloads to .txt (even
+// as octet-stream blobs) and flags .js as dangerous on Windows. Same manifest
 // "key" = same extension ID, so loading the new folder replaces the old install and
 // settings carry over.
-const RUNTIME_FILE = /^(manifest\.json|[^/]+\.(js|css|html)|assets\/.+|fonts\/.+)$/;
 
 function waitForDownloads(ids) {
   const pending = new Set(ids);
@@ -270,67 +268,20 @@ async function downloadZip() {
   });
   await waitForDownloads([id]);
   const [item] = await chrome.downloads.search({ id });
-  const zipPath = item?.filename || `Downloads\\${zipName}`;
+  const zipPath = item?.filename || `Downloads/${zipName}`;
   const dir = zipPath.replace(/\.zip$/i, '');
   try { await navigator.clipboard.writeText(dir); } catch {}
-  st.textContent = `Saved ${zipName} — extract it, then click Load unpacked and pick the folder.`;
+  st.textContent = `Saved ${zipName} — ${isMac ? 'double-click it to unzip' : 'extract it'}, then click Load unpacked and pick the folder.`;
   st.title = zipPath;
   chrome.tabs.create({ url: 'chrome://extensions' });
   try { chrome.downloads.show(id); } catch {}
-}
-
-async function downloadUnpacked() {
-  const st = $('#updStatus');
-  const tag = 'v' + updateResult.latestVersion;
-  const ref = updateResult.source === 'release' ? tag : 'main';
-  const folder = 'calm-twittuh-' + tag;
-  st.textContent = 'Downloading…';
-  const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${ref}?recursive=1`);
-  if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-  const paths = (await res.json()).tree.filter((t) => t.type === 'blob' && RUNTIME_FILE.test(t.path)).map((t) => t.path);
-  if (!paths.includes('manifest.json')) throw new Error('Release has no manifest.json');
-  paths.sort((a, b) => (a === 'manifest.json') - (b === 'manifest.json'));
-  const ids = [];
-  const blobUrls = [];
-  try {
-    let done = 0;
-    const blobs = new Array(paths.length);
-    for (let i = 0; i < paths.length; i += 6) {
-      await Promise.all(paths.slice(i, i + 6).map(async (path, off) => {
-        const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/${path}`);
-        if (!r.ok) throw new Error(`HTTP ${r.status} for ${path}`);
-        // Use octet-stream so Chromium keeps the requested extension instead of
-        // rewriting raw.githubusercontent.com's text/plain responses to .txt.
-        blobs[i + off] = new Blob([await r.arrayBuffer()], { type: 'application/octet-stream' });
-        st.textContent = `Downloading ${++done}/${paths.length}…`;
-      }));
-    }
-    for (let i = 0; i < paths.length; i++) {
-      const blobUrl = URL.createObjectURL(blobs[i]);
-      blobUrls.push(blobUrl);
-      ids.push(await chrome.downloads.download({
-        url: blobUrl,
-        filename: `${folder}/${paths[i]}`, conflictAction: 'overwrite', saveAs: false,
-      }));
-    }
-    await waitForDownloads(ids);
-  } finally {
-    for (const u of blobUrls) URL.revokeObjectURL(u);
-  }
-  const [m] = await chrome.downloads.search({ id: ids[ids.length - 1] });
-  const dir = m?.filename ? m.filename.replace(/[\\/]manifest\.json$/, '') : 'Downloads/' + folder;
-  try { await navigator.clipboard.writeText(dir); } catch {}
-  st.textContent = `Saved to ${dir} (path copied). Click Load unpacked and pick it.`;
-  st.title = dir;
-  chrome.tabs.create({ url: 'chrome://extensions' });
 }
 
 async function downloadUpdate() {
   const st = $('#updStatus'), btn = $('#updZip');
   btn.disabled = true;
   try {
-    if (isWin) await downloadZip();
-    else await downloadUnpacked();
+    await downloadZip();
   } catch (e) {
     const msg = String(e?.message || e);
     st.textContent = `Download failed (${msg})`;
