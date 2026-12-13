@@ -244,13 +244,19 @@
   }
 
   function calmLink(link, kind) {
-    link.classList.add(kind === 'notif' ? 'calmx-notif' : 'calmx-chat');
+    const cls = kind === 'notif' ? 'calmx-notif' : 'calmx-chat';
+    if (!link.classList.contains(cls)) link.classList.add(cls);
     // CSS-only: classes on X's own elements, no inserted nodes (inserting into React's tree is unsafe)
     const icon = link.querySelector('svg');
     if (icon) {
-      icon.classList.add(kind === 'notif' ? 'calmx-notif-icon' : 'calmx-chat-icon');
+      const iconCls = kind === 'notif' ? 'calmx-notif-icon' : 'calmx-chat-icon';
+      if (!icon.classList.contains(iconCls)) icon.classList.add(iconCls);
       const box = icon.parentElement;
-      if (box) box.classList.add('calmx-iconbox', kind === 'notif' ? 'calmx-iconbox-notif' : 'calmx-iconbox-chat');
+      if (box) {
+        const boxKind = kind === 'notif' ? 'calmx-iconbox-notif' : 'calmx-iconbox-chat';
+        if (!box.classList.contains('calmx-iconbox')) box.classList.add('calmx-iconbox');
+        if (!box.classList.contains(boxKind)) box.classList.add(boxKind);
+      }
     }
     let unread = false;
     for (const e of link.querySelectorAll('*')) {
@@ -262,7 +268,7 @@
     if (/\d/.test(link.getAttribute('aria-label') || '')) unread = true;
     if (kind === 'notif' && titleCount > 0) unread = true;
     if (kind === 'notif' && location.pathname.startsWith('/notifications')) unread = false;
-    link.classList.toggle('calmx-unread', unread);
+    if (link.classList.contains('calmx-unread') !== unread) link.classList.toggle('calmx-unread', unread);
   }
 
   function scanLinks() {
@@ -539,7 +545,8 @@
 
     // Grok buttons inside posts and floating
     for (const b of document.querySelectorAll('[aria-label*="Grok" i]:not(.calmx-grok), [data-icon*="grok" i]:not(.calmx-grok)')) {
-      (b.closest('button, a, [role="button"]') || b).classList.add('calmx-grok');
+      const target = b.closest('button, a, [role="button"]') || b;
+      if (!target.classList.contains('calmx-grok')) target.classList.add('calmx-grok');
     }
 
     // Floating bottom-right Messages dock fallback (in addition to [data-testid="DMDrawer"])
@@ -644,13 +651,13 @@
   }
 
   function tagPostLabel(b) {
-    b.classList.add('calmx-tweet-btn');
+    if (!b.classList.contains('calmx-tweet-btn')) b.classList.add('calmx-tweet-btn');
     const txt = b.textContent.trim();
     if (/^post$/i.test(txt)) {
       const leaf = [...b.querySelectorAll('span, div')].find(
         e => e.children.length === 0 && /^post$/i.test(e.textContent.trim())
       );
-      if (leaf) leaf.classList.add('calmx-post-to-tweet');
+      if (leaf && !leaf.classList.contains('calmx-post-to-tweet')) leaf.classList.add('calmx-post-to-tweet');
     } else {
       for (const old of b.querySelectorAll('.calmx-post-to-tweet')) old.classList.remove('calmx-post-to-tweet');
     }
@@ -766,41 +773,69 @@
     }
   }
 
-  let slotHeightTargets = [];
-  let leftbarRO = null, observedLeftbar = null, observedNavEl = null, vscrollEl = null;
-  const onVScroll = () => { if (host) requestAnimationFrame(placeLauncher); };
-
-  function observeLeftbar(el) {
-    if (!el || el === observedLeftbar || typeof ResizeObserver !== 'function') return;
-    if (!leftbarRO) leftbarRO = new ResizeObserver(() => {
-      syncSlotHeights();
-      invalidateLayoutCache();
-      if (host) requestAnimationFrame(placeLauncher);
+  let leftbarRO = null, observedVp = null, observedNavEl = null, vscrollEl = null, lastVpWidth = -1;
+  let launcherRaf = 0;
+  function scheduleLauncher() {
+    if (!host || launcherRaf) return;
+    launcherRaf = requestAnimationFrame(() => {
+      launcherRaf = 0;
+      placeLauncher();
     });
-    if (observedLeftbar) leftbarRO.unobserve(observedLeftbar);
-    observedLeftbar = el;
-    leftbarRO.observe(el);
+  }
+  const onVScroll = () => scheduleLauncher();
+
+  function clearLeftbarObservers() {
+    if (vscrollEl) {
+      vscrollEl.removeEventListener('scroll', onVScroll);
+      vscrollEl = null;
+    }
+    if (leftbarRO) {
+      if (observedVp) { leftbarRO.unobserve(observedVp); observedVp = null; }
+      if (observedNavEl) { leftbarRO.unobserve(observedNavEl); observedNavEl = null; }
+    }
+    lastVpWidth = -1;
   }
 
-  function observeVScroll(scrollEl, navEl) {
+  // Observe only the 100dvh sticky viewport wrapper and <nav> (not the document-height
+  // left grid column, which resizes on every feed scroll/tweet load).
+  function observeLeftbarViewport(vp, scrollEl, navEl) {
     if (scrollEl !== vscrollEl) {
       if (vscrollEl) vscrollEl.removeEventListener('scroll', onVScroll);
       vscrollEl = scrollEl || null;
       if (vscrollEl) vscrollEl.addEventListener('scroll', onVScroll, { passive: true });
     }
-    if (navEl && navEl !== observedNavEl && typeof ResizeObserver === 'function') {
-      if (!leftbarRO) leftbarRO = new ResizeObserver(() => { syncSlotHeights(); if (host) requestAnimationFrame(placeLauncher); });
+    if (typeof ResizeObserver !== 'function') return;
+    if (!leftbarRO) {
+      leftbarRO = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target === observedVp) {
+            const w = entry.contentRect.width;
+            if (lastVpWidth >= 0 && Math.abs(w - lastVpWidth) > 1) {
+              invalidateLayoutCache();
+            }
+            lastVpWidth = w;
+          }
+        }
+        scheduleLauncher();
+      });
+    }
+    if (vp && vp !== observedVp) {
+      if (observedVp) leftbarRO.unobserve(observedVp);
+      observedVp = vp;
+      lastVpWidth = -1;
+      leftbarRO.observe(vp);
+    }
+    if (navEl !== observedNavEl) {
       if (observedNavEl) leftbarRO.unobserve(observedNavEl);
-      observedNavEl = navEl;
-      leftbarRO.observe(navEl);
+      observedNavEl = navEl || null;
+      if (observedNavEl) leftbarRO.observe(observedNavEl);
     }
   }
 
   function tagLeftbarVertical(leftbar, homeLink) {
     const clearAll = () => {
       for (const c of VBAR_CLASSES) syncClassSet(leftbar, c, null);
-      for (const el of slotHeightTargets) el.style.removeProperty('min-height');
-      slotHeightTargets = [];
+      clearLeftbarObservers();
     };
 
     let vp = null;
@@ -875,14 +910,16 @@
     if (!navSlots.length) { clearAll(); return; }
 
     const fills = new Set();
-    for (let cur = scrollContainer.parentElement; cur && cur !== vp && cur !== leftbar.parentElement; cur = cur.parentElement) {
-      fills.add(cur);
+    if (scrollContainer !== vp) {
+      for (let cur = scrollContainer.parentElement; cur && cur !== vp && cur !== leftbar.parentElement; cur = cur.parentElement) {
+        fills.add(cur);
+      }
     }
 
     const vitems = new Set(navSlots);
     const vshrinks = new Set(navSlots.filter(el => !el.matches('a, button, [role="button"]')));
-    // Wrappers between the nav slot and the links (incl. <nav>): X gives these a 0 flex-basis
-    // and overflow:auto, which collapses the slot to 0px and clips every link out of view.
+    // Wrappers between the nav slot and the links (incl. <nav>): keep them in flow and clear
+    // size containment so the slot sizes naturally to its links in pure CSS.
     const vnavs = new Set();
     for (let cur = homeLink.parentElement; cur && cur !== homeSlot; cur = cur.parentElement) {
       if (cur.tagName === 'NAV' || cur.contains(navEl)) vnavs.add(cur);
@@ -897,22 +934,7 @@
     syncClassSet(leftbar, 'calmx-leftbar-vacct', acctSlot);
     syncClassSet(leftbar, 'calmx-leftbar-vnav', vnavs);
 
-    for (const el of slotHeightTargets) if (!navSlots.includes(el)) el.style.removeProperty('min-height');
-    slotHeightTargets = navSlots;
-    syncSlotHeights();
-    observeVScroll(scrollContainer, navEl && homeSlot.contains(navEl) ? navEl : homeSlot);
-  }
-
-  // X lays the nav links out of flow inside a 0-height slot, so the slot adds nothing to
-  // the centering stack and the links hang below the logo. Pin each slot's min-height to
-  // its content height (measured with the pin cleared, so it can also shrink).
-  function syncSlotHeights() {
-    for (const el of slotHeightTargets) {
-      if (!el.isConnected) continue;
-      el.style.removeProperty('min-height');
-      const h = el.scrollHeight, own = el.getBoundingClientRect().height;
-      if (h > own + 1) el.style.setProperty('min-height', h + 'px', 'important');
-    }
+    observeLeftbarViewport(vp, scrollContainer, navEl && homeSlot.contains(navEl) ? navEl : homeSlot);
   }
 
   function tagShellAndSidebar(main, force) {
@@ -928,7 +950,6 @@
     const { shell, leftbar, mainSlot, homeLink } = found;
     shell.classList.add('calmx-shell');
     mainSlot.classList.add('calmx-main-slot');
-    observeLeftbar(leftbar);
 
     for (let anc = shell.parentElement; anc && anc !== document.body; anc = anc.parentElement) {
       if (anc.classList.contains('calmx-shell-wrap')) continue;
@@ -1620,6 +1641,12 @@
     return false;
   }
 
+  let lastMoreEl = null;
+
+  function setBtnStyle(prop, val) {
+    if (btn.style[prop] !== val) btn.style[prop] = val;
+  }
+
   function placeLauncher() {
     if (!host || !host.isConnected) buildLauncher();
     const m = findMenu();
@@ -1631,19 +1658,25 @@
         e => e.children.length === 0 && e.textContent.trim().length > 0 && !e.closest('svg')
       ) || m.home.querySelector('span, div:not(:has(svg))');
       const cs = getComputedStyle(label || m.home);
-      btn.style.color = getComputedStyle(m.home).color;
-      btn.style.fontFamily = cs.fontFamily;
-      btn.style.fontSize = cs.fontSize;
+      setBtnStyle('color', getComputedStyle(m.home).color);
+      setBtnStyle('fontFamily', cs.fontFamily);
+      setBtnStyle('fontSize', cs.fontSize);
       const labelVisible = m.home.getBoundingClientRect().width > 84
         || !!(label && label.textContent.trim().length > 0 && label.getBoundingClientRect().width > 10);
       const compact = !labelVisible;
+      let movedMore = false;
+      if (lastMoreEl && lastMoreEl !== m.last) {
+        lastMoreEl.classList.remove('calmx-more');
+        movedMore = true;
+      }
+      lastMoreEl = m.last;
       const addedMore = !m.last.classList.contains('calmx-more');
       if (addedMore) m.last.classList.add('calmx-more');
       const gap = Math.round(r.height + 8) + 'px';
       const prevGap = root.style.getPropertyValue('--calmx-gap');
       if (prevGap !== gap) root.style.setProperty('--calmx-gap', gap);
-      const rNow = (addedMore || prevGap !== gap) ? m.last.getBoundingClientRect() : r;
-      btn.classList.toggle('compact', compact);
+      const rNow = (addedMore || movedMore || prevGap !== gap) ? m.last.getBoundingClientRect() : r;
+      if (btn.classList.contains('compact') !== compact) btn.classList.toggle('compact', compact);
       b = {
         left: rNow.left,
         top: rNow.bottom + 4,
@@ -1651,20 +1684,24 @@
         height: rNow.height,
       };
     } else {
-      btn.classList.add('compact');
-      btn.style.color = getComputedStyle(document.body).color;
+      if (!btn.classList.contains('compact')) btn.classList.add('compact');
+      setBtnStyle('color', getComputedStyle(document.body).color);
       b = { left: 16, top: vh - 66, width: 50, height: 50 };
     }
 
     if (b.top + b.height <= 0 || b.top >= vh
       || isCoveredByModal({ left: b.left, top: b.top, right: b.left + b.width, bottom: b.top + b.height, width: b.width, height: b.height }, m?.last)) {
-      btn.style.display = 'none';
+      setBtnStyle('display', 'none');
       if (open) togglePanel(false);
       placeQuickSearch();
       return;
     }
 
-    Object.assign(btn.style, { display: 'flex', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+    setBtnStyle('display', 'flex');
+    setBtnStyle('left', b.left + 'px');
+    setBtnStyle('top', b.top + 'px');
+    setBtnStyle('width', b.width + 'px');
+    setBtnStyle('height', b.height + 'px');
 
     if (open) {
       const W = Math.min(400, vw - 24), H = Math.min(760, vh - 32);
