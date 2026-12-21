@@ -2,6 +2,8 @@ const { DEFAULTS, THEMES, GLYPHS, NAV, merge } = globalThis.CALMX;
 const $ = (s) => document.querySelector(s);
 let S = DEFAULTS;
 
+// On x.com the page passes its own light/dark state, which can differ from the OS
+const PAGE_MODE = new URLSearchParams(location.search).get('page');
 const EMBED = location.search.includes('embed');
 if (EMBED) document.body.classList.add('embed');
 else if (window.innerWidth > 600) document.body.classList.add('tab');
@@ -19,8 +21,17 @@ function set(path, value) {
   const [a, b] = path.split('.');
   const patch = b ? { [a]: { ...S[a], [b]: value } } : { [a]: value };
   S = merge(S, patch);
-  chrome.storage.sync.set(patch);
+  save(patch);
   render();
+}
+// Sync storage rejects items over 8KB and rapid writes. Say so rather than losing the change silently.
+function save(patch) {
+  chrome.storage.sync.set(patch, () => {
+    const err = chrome.runtime.lastError;
+    const el = $('#saveError');
+    el.hidden = !err;
+    if (err) el.textContent = /quota/i.test(err.message) ? 'Not saved: too much text or too many changes at once.' : 'Not saved: ' + err.message;
+  });
 }
 
 // Build static controls once
@@ -102,9 +113,21 @@ const saveMuted = () => {
   if (mw.value === (S.filters?.mutedWords ?? '')) return;
   const patch = { filters: { ...S.filters, mutedWords: mw.value } };
   S = merge(S, patch);
-  chrome.storage.sync.set(patch);
+  save(patch);
 };
-mw.oninput = () => { clearTimeout(mwTimer); mwTimer = setTimeout(saveMuted, 350); };
+function describeMuted() {
+  const lines = mw.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const bad = lines.filter((l) => {
+    const m = /^\/(.+)\/([a-z]*)$/i.exec(l);
+    if (!m) return false;
+    try { new RegExp(m[1], m[2]); return false; } catch { return true; }
+  });
+  const el = $('#mutedInfo');
+  el.classList.toggle('warn', bad.length > 0);
+  el.textContent = bad.length ? `Invalid pattern, matched as plain text: ${bad[0]}`
+    : lines.length ? `${lines.length} ${lines.length === 1 ? 'rule' : 'rules'} active` : '';
+}
+mw.oninput = () => { describeMuted(); clearTimeout(mwTimer); mwTimer = setTimeout(saveMuted, 350); };
 mw.onchange = saveMuted;
 mw.onblur = saveMuted;
 
@@ -147,6 +170,7 @@ function renderUpdate(state) {
   if (updateResult.hasUpdate) {
     st.textContent = `v${updateResult.latestVersion} available`;
     st.classList.add('has-update');
+    $('#tab-more').classList.add('has-update');
     st.title = updateResult.notes || '';
     zip.hidden = false;
     rel.hidden = false;
@@ -271,7 +295,7 @@ async function downloadZip() {
   const zipPath = item?.filename || `Downloads/${zipName}`;
   const dir = zipPath.replace(/\.zip$/i, '');
   try { await navigator.clipboard.writeText(dir); } catch {}
-  st.textContent = `Saved ${zipName} — ${isMac ? 'double-click it to unzip' : 'extract it'}, then click Load unpacked and pick the folder.`;
+  st.textContent = `Saved ${zipName}. ${isMac ? 'Double-click it to unzip' : 'Extract it'}, then click Load unpacked and pick the folder.`;
   st.title = zipPath;
   chrome.tabs.create({ url: 'chrome://extensions' });
   try { chrome.downloads.show(id); } catch {}
@@ -322,7 +346,7 @@ $('#importFile').onchange = async (e) => {
     for (const k of Object.keys(DEFAULTS)) if (data[k] !== undefined) clean[k] = data[k];
     if (!Object.keys(clean).length) throw new Error('no settings');
     S = merge(DEFAULTS, clean);
-    chrome.storage.sync.set(S);
+    save(S);
     render();
     backupMsg('Imported');
   } catch {
@@ -330,7 +354,17 @@ $('#importFile').onchange = async (e) => {
   }
 };
 
-$('#reset').onclick = () => {
+// Two clicks: this wipes every setting and the backup
+const resetBtn = $('#reset');
+const disarmReset = () => { resetBtn.classList.remove('armed'); resetBtn.textContent = 'Reset everything'; };
+resetBtn.onblur = disarmReset;
+resetBtn.onclick = () => {
+  if (!resetBtn.classList.contains('armed')) {
+    resetBtn.classList.add('armed');
+    resetBtn.textContent = 'Click again to reset';
+    return;
+  }
+  disarmReset();
   chrome.storage.sync.clear(() => {
     chrome.storage.sync.set({ _reset: Date.now() });
   });
@@ -351,7 +385,7 @@ function render() {
     r.style.setProperty('--font', t.display || t.font);
     r.style.setProperty('--display-weight', t.displayWeight || 400);
   } else {
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = PAGE_MODE ? PAGE_MODE === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     r.dataset.mode = dark ? 'dark' : 'light';
     r.style.setProperty('--bg', dark ? '#0f0f0f' : '#ffffff');
     r.style.setProperty('--fg', dark ? '#e7e9ea' : '#0f1419');
@@ -384,17 +418,99 @@ function render() {
   $('#mediaHeightWrap').style.display = S.layout?.mediaMaxHeight ? '' : 'none';
   for (const b of $('#linkMode').children) b.setAttribute('aria-checked', b.dataset.v === S.links?.mode);
   if (document.activeElement !== mw) mw.value = S.filters?.mutedWords ?? '';
+  describeMuted();
   $('#focusRow').classList.toggle('sub-dim', !!S.layout?.wide);
   $('#focusHint').hidden = !S.layout?.wide;
+  syncRadios();
   document.body.classList.toggle('is-paused', !!S.paused);
   const pb = $('#pauseBtn');
   pb.setAttribute('aria-pressed', !!S.paused);
-  pb.textContent = S.paused ? 'Paused — Resume' : 'Pause';
+  pb.textContent = S.paused ? 'Resume' : 'Pause';
 }
 
-chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); render(); });
-chrome.storage.onChanged.addListener((_, area) => {
-  if (area === 'sync') chrome.storage.sync.get(null, (stored) => { S = merge(DEFAULTS, stored || {}); render(); });
+// ---- Tabs & find ----
+const TAB_KEY = 'calmx_panel_tab';
+const tabs = [...$('#tabs').children];
+const panes = [...document.querySelectorAll('.pane')];
+const find = $('#find');
+
+function showTab(key) {
+  if (!tabs.some((t) => t.dataset.v === key)) key = tabs[0].dataset.v;
+  for (const t of tabs) {
+    const on = t.dataset.v === key;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+  }
+  for (const p of panes) p.hidden = p.dataset.pane !== key;
+  try { localStorage.setItem(TAB_KEY, key); } catch {}
+}
+const currentTab = () => tabs.find((t) => t.getAttribute('aria-selected') === 'true')?.dataset.v;
+
+for (const t of tabs) t.onclick = () => { if (find.value) { find.value = ''; applyFind(); } showTab(t.dataset.v); scrollTo(0, 0); };
+
+// Filters rows across every tab. A match on a section title keeps the whole section.
+const ROWS = '.toggles > label, .theme, .chip, .slider, .row, .seg, .glyphs, textarea';
+function applyFind() {
+  const q = find.value.trim().toLowerCase();
+  document.body.classList.toggle('finding', !!q);
+  for (const el of document.querySelectorAll('.miss')) el.classList.remove('miss');
+  $('#findEmpty').hidden = true;
+  if (!q) { showTab(currentTab()); return; }
+  let any = false;
+  for (const p of panes) {
+    p.hidden = false;
+    for (const sec of p.querySelectorAll('section')) {
+      if (sec.querySelector('h2').textContent.toLowerCase().includes(q)) { any = true; continue; }
+      let hit = false;
+      for (const row of sec.querySelectorAll(ROWS)) {
+        const text = [row.textContent, row.getAttribute('aria-label'), row.previousElementSibling?.matches('h3') ? row.previousElementSibling.textContent : ''].join(' ');
+        const ok = text.toLowerCase().includes(q);
+        row.classList.toggle('miss', !ok);
+        hit ||= ok;
+      }
+      sec.classList.toggle('miss', !hit);
+      any ||= hit;
+    }
+  }
+  $('#findEmpty').hidden = any;
+}
+find.oninput = applyFind;
+find.onkeydown = (e) => {
+  if (e.key === 'Escape' && find.value) { e.stopPropagation(); e.preventDefault(); find.value = ''; applyFind(); }
+};
+
+// Arrow keys move within tabs and radio groups; Tab moves between them
+function syncRadios() {
+  for (const g of document.querySelectorAll('[role=radiogroup]')) {
+    const items = [...g.querySelectorAll('[role=radio]')];
+    const on = items.find((b) => b.getAttribute('aria-checked') === 'true') || items[0];
+    for (const b of items) b.tabIndex = b === on ? 0 : -1;
+  }
+}
+document.addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  const group = step && e.target.closest('[role=radiogroup], [role=tablist]');
+  if (!group) return;
+  e.preventDefault();
+  const items = [...group.querySelectorAll('[role=radio], [role=tab]')].filter((b) => !b.classList.contains('miss'));
+  const next = items[(items.indexOf(e.target) + step + items.length) % items.length];
+  next.click();
+  next.focus();
 });
-render();
+
+let savedTab = null;
+try { savedTab = localStorage.getItem(TAB_KEY); } catch {}
+showTab(savedTab);
+
+function load() {
+  chrome.storage.sync.get(null, (stored) => {
+    S = merge(DEFAULTS, stored || {});
+    render();
+    // Stay hidden until the saved theme is on, then allow transitions from the next frame
+    document.body.classList.add('ready');
+    requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('animate')));
+  });
+}
+load();
+chrome.storage.onChanged.addListener((_, area) => { if (area === 'sync') load(); });
 checkUpdates(false);

@@ -1,3 +1,15 @@
+/* ---------- First paint ----------
+   content.js sets calmx-boot at document_start and removes it once the layout is tagged.
+   The hold ends by itself, so the page can never stay hidden. */
+html.calmx-boot[style*="--calmx-boot-bg"] { background-color: var(--calmx-boot-bg); }
+html.calmx-boot body > :has(main) { animation: calmx-hold 900ms step-end; }
+html.calmx-reveal body > :has(main) { animation: calmx-fade 220ms ease-out; }
+@keyframes calmx-hold { from { opacity: 0; } to { opacity: 1; } }
+@keyframes calmx-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html.calmx-reveal body > :has(main) { animation: none; }
+}
+
 /* ---------- Metrics ---------- */
 html.calmx-h-replies   .calmx-m-replies,
 html.calmx-h-reposts   .calmx-m-reposts,
