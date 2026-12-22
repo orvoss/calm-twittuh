@@ -65,7 +65,6 @@
   // X mounts its shell in stages. While html.calmx-boot is set, calm.css keeps the app transparent
   // (X's splash stays visible) until the layout is tagged, then it fades in already in its final
   // shape. The hold is a finite CSS animation, so the page shows even if this script fails.
-  const BG_KEY = 'calmx_bg_v1';
   const BOOT_HOLD_MS = 900;   // keep in sync with calmx-hold in calm.css
   const BOOT_MAX_MS = 6000;   // pages without <main> (login, errors)
   let booting = false, bootTimer = 0, mainSeen = false;
@@ -73,13 +72,6 @@
   function beginBoot() {
     if (S.paused) return;
     booting = true;
-    if (!THEMES[S.theme]?.mode) {
-      // No calm theme: reuse the last background seen, so dark mode doesn't start with a white flash
-      try {
-        const bg = localStorage.getItem(BG_KEY);
-        if (bg && /^rgb/.test(bg)) root.style.setProperty('--calmx-boot-bg', bg);
-      } catch {}
-    }
     root.classList.add('calmx-boot');
     bootTimer = setTimeout(endBoot, BOOT_MAX_MS);
   }
@@ -89,14 +81,12 @@
     booting = false;
     clearTimeout(bootTimer);
     root.classList.remove('calmx-boot');
-    root.style.removeProperty('--calmx-boot-bg');
     if (!S.paused && mainSeen) {
       root.classList.add('calmx-reveal');
       setTimeout(() => root.classList.remove('calmx-reveal'), 400);
     }
     settle();
     if (document.body) placeLauncher();
-    setTimeout(rememberBackground, 1500);
   }
 
   function checkBoot() {
@@ -118,10 +108,6 @@
       if (bg && bg !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
     }
     return '';
-  }
-  function rememberBackground() {
-    if (root.dataset.calmxMode) return;
-    try { const bg = pageBackground(); if (bg) localStorage.setItem(BG_KEY, bg); } catch {}
   }
 
   // Early passes can run before a wrapper's children exist. Re-check once things have settled.
