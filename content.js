@@ -25,7 +25,7 @@
       const reMatch = /^\/(.+)\/([gimsuy]*)$/.exec(s);
       if (reMatch) {
         try {
-          mutedRules.push(new RegExp(reMatch[1], reMatch[2].replace(/g/g, '')));
+          mutedRules.push(new RegExp(reMatch[1], reMatch[2].replace(/[gy]/g, '')));
           continue;
         } catch {
           // fall through to literal substring match if regex is invalid
@@ -61,6 +61,80 @@
     else delete root.dataset.calmxRoute;
   }
 
+  // ---------------------------------------------------------------- first paint
+  // X mounts its shell in stages. While html.calmx-boot is set, calm.css keeps the app transparent
+  // (X's splash stays visible) until the layout is tagged, then it fades in already in its final
+  // shape. The hold is a finite CSS animation, so the page shows even if this script fails.
+  const BOOT_HOLD_MS = 900;   // keep in sync with calmx-hold in calm.css
+  const BOOT_MAX_MS = 6000;   // pages without <main> (login, errors)
+  let booting = false, bootTimer = 0, mainSeen = false;
+
+  function beginBoot() {
+    if (S.paused) return;
+    booting = true;
+    root.classList.add('calmx-boot');
+    bootTimer = setTimeout(endBoot, BOOT_MAX_MS);
+  }
+
+  function endBoot() {
+    if (!booting) return;
+    booting = false;
+    clearTimeout(bootTimer);
+    root.classList.remove('calmx-boot');
+    if (!S.paused && mainSeen) {
+      root.classList.add('calmx-reveal');
+      setTimeout(() => root.classList.remove('calmx-reveal'), 400);
+    }
+    settle();
+    if (document.body) placeLauncher();
+  }
+
+  function checkBoot() {
+    if (!booting) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    if (!mainSeen) {
+      mainSeen = true;
+      clearTimeout(bootTimer);
+      bootTimer = setTimeout(endBoot, BOOT_HOLD_MS);
+    }
+    const needsShell = (S.layout?.wide || S.ui?.focus) && !SPLIT_ROUTE.test(location.pathname);
+    if (!needsShell || document.querySelector('.calmx-shell')) endBoot();
+  }
+
+  function pageBackground() {
+    for (const el of [document.body, root]) {
+      const bg = el && getComputedStyle(el).backgroundColor;
+      if (bg && bg !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
+    }
+    return '';
+  }
+
+  // Early passes can run before a wrapper's children exist. Re-check once things have settled.
+  let settleTimers = [];
+  function settle() {
+    settleTimers.forEach(clearTimeout);
+    settleTimers = [400, 1500].map(ms => setTimeout(() => {
+      if (S.paused || !document.body) return;
+      invalidateLayoutCache();
+      scanLayout(true);
+      scheduleLauncher();
+    }, ms));
+  }
+
+  // Start fetching the theme's typeface before any text needs it
+  function preloadFonts(t) {
+    for (const f of [t.font, t.display]) {
+      const family = f?.split(',')[0];
+      if (!family) continue;
+      for (const w of [400, 700]) document.fonts?.load(`${w} 16px ${family}`).catch(() => {});
+    }
+  }
+
+  function clearThemeVars() {
+    for (const v of ['light', 'dark', 'accent', 'font', 'display', 'display-weight', 'size']) root.style.removeProperty('--c-' + v);
+  }
+
   function apply() {
     const paused = !!S.paused;
     root.dataset.calmxPaused = paused ? '1' : '0';
@@ -70,6 +144,7 @@
 
     if (paused) {
       root.className = keep.join(' ');
+      endBoot();
       root.dataset.calmxBell = 'x';
       root.dataset.calmxTitle = '0';
       root.dataset.calmxClassic = '0';
@@ -77,6 +152,7 @@
       delete root.dataset.calmxMode;
       delete root.dataset.calmxStyle;
       delete root.dataset.calmxDisplayWeight;
+      clearThemeVars();
       root.style.removeProperty('--x-font-scale');
       updateRoute();
       if (btn) btn.classList.add('is-paused');
@@ -108,6 +184,7 @@
 
     const t = THEMES[S.theme];
     if (t && t.mode) {
+      if (root.dataset.calmxTheme !== S.theme) preloadFonts(t);
       root.dataset.calmxTheme = S.theme;
       root.dataset.calmxMode = t.mode;
       root.style.setProperty('--c-light', t.light);
@@ -124,6 +201,7 @@
       delete root.dataset.calmxMode;
       delete root.dataset.calmxStyle;
       delete root.dataset.calmxDisplayWeight;
+      clearThemeVars();
     }
     if (S.fontScale && S.fontScale !== 1) root.style.setProperty('--x-font-scale', S.fontScale, 'important');
     else root.style.removeProperty('--x-font-scale');
@@ -384,6 +462,16 @@
     }
   }
 
+  // Media wrappers inside tweets that X caps at ~510-600px
+  function tagArticleMedia(art) {
+    if (!S.layout?.wide || SPLIT_ROUTE.test(location.pathname) || !art.closest('main')) return;
+    art.classList.add('calmx-w-checked');
+    for (const d of art.querySelectorAll('div:has(img, video)')) {
+      if (d.closest('[data-post-avatar]')) continue;
+      if (isNarrowCap(d, 480, 640)) d.classList.add('calmx-w-media');
+    }
+  }
+
   function scanArticles(forceMute = false) {
     if (S.paused) return;
     const arts = document.querySelectorAll('article');
@@ -527,7 +615,7 @@
     // Sidebar cards by heading text
     for (const h of document.querySelectorAll('aside h2:not(.calmx-h-checked), aside h3:not(.calmx-h-checked), aside [role="heading"]:not(.calmx-h-checked)')) {
       const card = h.closest('section') || h.parentElement?.parentElement;
-      if (!card || card.closest('main')) continue;
+      if (!card || card.closest('main') || !h.textContent.trim()) continue;
       h.classList.add('calmx-h-checked');
       for (const [re, c] of SECTIONS) if (re.test(h.textContent)) { card.classList.add(c); break; }
     }
@@ -612,7 +700,7 @@
 
   // Click "Following" on home (always enforce when hideForYou is on, or once per visit when followingFirst is on)
   // and "Mentions" on notifications once per visit.
-  let lastPath = '';
+  let lastPath = '', tabTries = 0;
   function autoTabs() {
     if (S.paused) return;
     const path = location.pathname;
@@ -630,12 +718,16 @@
     if (path === lastPath) return;
     const want = path === '/home' && S.ui.followingFirst ? /^following$/i
       : path === '/notifications' && S.notifPage.mentionsFirst ? /^mentions$/i : null;
-    if (!want) { lastPath = path; return; }
+    if (!want) { lastPath = path; tabTries = 0; return; }
     const tab = [...document.querySelectorAll('[role="tab"], [role="tablist"] a, [role="tablist"] button, main nav a')]
       .find(t => want.test(t.textContent.trim()));
     if (!tab) return; // try again on the next mutation
+    // A click can land before X has attached its handlers, so confirm it took and retry a few times
+    const selected = tab.getAttribute('aria-selected');
+    if (selected !== 'true') tab.click();
+    if (selected === 'false' && ++tabTries < 4) { setTimeout(() => queue(null), 300); return; }
     lastPath = path;
-    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+    tabTries = 0;
   }
 
   // ---------------------------------------------------------------- layout (wide & classic Twitter UI)
@@ -1173,6 +1265,8 @@
           }
         }
 
+        if (activeBox && !compSet.size && !flexSet.size) taggedComposerBox = null; // toolbar not mounted yet: retry
+
         syncClassSet(scope, 'calmx-composer', compSet);
         syncClassSet(scope, 'calmx-composer-inner', innerSet);
         syncClassSet(scope, 'calmx-composer-flex', flexSet);
@@ -1180,15 +1274,7 @@
         syncClassSet(scope, 'calmx-composer-submit', submitSet);
       }
 
-      // Media wrappers inside tweets that X caps at ~510-600px
-      for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) {
-        art.classList.add('calmx-w-checked');
-        for (const d of art.querySelectorAll('div')) {
-          if (d.closest('[data-post-avatar]')) continue;
-          if (!d.querySelector('img, video')) continue;
-          if (isNarrowCap(d, 480, 640)) d.classList.add('calmx-w-media');
-        }
-      }
+      for (const art of scope.querySelectorAll('article:not(.calmx-w-checked)')) tagArticleMedia(art);
     }
 
     // 2. Classic Twitter look (blue bird logo, blue "Tweet" buttons, "Retweet"/"Tweets" labels)
@@ -1254,33 +1340,66 @@
     }
   }
 
-  let pending = new Set(), queued = false, lastGlobal = 0;
-  function flush() {
-    queued = false;
-    const batch = pending; pending = new Set();
+  // Two speeds. New nodes are handled in the frame they mount, before they are painted. The
+  // page-wide pass also runs in that frame when page structure mounts, otherwise at most every 250ms.
+  const STRUCTURE = 'main, nav, aside, [role="tablist"], [role="menu"], [role="dialog"], [data-testid="tweetTextarea_0"], [contenteditable="true"]';
+  const GLOBAL_EVERY = 250;
+  let pending = new Set(), frameQueued = false, trailing = 0, lastGlobal = -Infinity, settledPath = location.pathname;
+
+  function globalPass() {
+    clearTimeout(trailing);
+    trailing = 0;
+    const throttleOk = performance.now() - lastGlobal > GLOBAL_EVERY;
+    lastGlobal = performance.now();
+    fixTitle();
     if (!S.paused) {
-      for (const n of batch) if (n.isConnected) scan(n);
+      if (location.pathname !== settledPath) { settledPath = location.pathname; settle(); }
+      scanLinks();
+      scanInterface();
+      scanArticles();
+      scanLayout();
+      if (throttleOk) autoTabs();
+      else if (location.pathname !== lastPath) trailing = setTimeout(globalPass, GLOBAL_EVERY + 10);
     }
-    const now = performance.now();
-    if (now - lastGlobal > 250) {
-      lastGlobal = now;
-      fixTitle();
-      if (!S.paused) {
-        scanLinks();
-        scanInterface();
-        scanArticles();
-        scanLayout();
-        autoTabs();
+    checkBoot();
+    if (document.body) placeLauncher();
+  }
+
+  function flush() {
+    frameQueued = false;
+    const batch = pending; pending = new Set();
+    let structural = booting;
+    if (!S.paused) {
+      const arts = new Set();
+      let cells = false;
+      for (const n of batch) {
+        if (!n.isConnected) continue;
+        scan(n);
+        if (n.nodeType !== Node.ELEMENT_NODE) continue;
+        if (layoutCache.leftbar?.contains(n)) { invalidateLayoutCache(); structural = true; }
+        const own = n.closest('article');
+        if (own) { arts.add(own); continue; }
+        for (const a of n.querySelectorAll('article')) arts.add(a);
+        cells ||= !!n.closest('[data-testid="cellInnerDiv"]') || !!n.querySelector('[data-testid="cellInnerDiv"]');
+        structural ||= n.matches(STRUCTURE) || !!n.querySelector(STRUCTURE);
       }
-      if (document.body) placeLauncher();
-    } else if (!queued) {
-      queued = true;
-      setTimeout(flush, 260);
+      for (const art of arts) {
+        checkArticleAd(art);
+        checkArticleFilters(art);
+        tagArticleMedia(art);
+      }
+      if (cells && !structural) {
+        const main = document.querySelector('main');
+        if (main) scanInlineMainCells(main);
+      }
     }
+    const since = performance.now() - lastGlobal;
+    if (structural || since > GLOBAL_EVERY) globalPass();
+    else if (!trailing) trailing = setTimeout(globalPass, GLOBAL_EVERY + 10 - since);
   }
   function queue(n) {
     if (n) pending.add(n);
-    if (!queued) { queued = true; requestAnimationFrame(flush); }
+    if (!frameQueued) { frameQueued = true; requestAnimationFrame(flush); }
   }
 
   const obs = new MutationObserver((muts) => {
@@ -1350,7 +1469,10 @@
       return;
     }
     writeBackup(clean);
-    S = merge(DEFAULTS, clean);
+    const next = merge(DEFAULTS, clean);
+    // Usually identical to the backup applied at document_start: skip the second full pass
+    if (JSON.stringify(next) === JSON.stringify(S)) return;
+    S = next;
     apply();
   }
 
@@ -1367,6 +1489,7 @@
 
   const initialBackup = readBackup();
   if (initialBackup) S = merge(DEFAULTS, initialBackup);
+  beginBoot();
   apply();
   try {
     chrome.storage.sync.get(null, (stored) => syncFromStorage(stored, true));
@@ -1403,6 +1526,8 @@
           background: transparent; color: inherit; cursor: pointer;
           font: inherit; text-align: left; transition: background .15s, opacity .15s;
         }
+        @keyframes in { from { opacity: 0; } }
+        .btn, .qsearch-btn { animation: in .28s ease; }
         .btn:hover, .btn[aria-expanded=true] { background: color-mix(in srgb, currentColor 9%, transparent); }
         .btn:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 60%, transparent); outline-offset: 2px; }
         .btn .ico { position: relative; display: inline-flex; flex: none; }
@@ -1432,7 +1557,7 @@
           background: color-mix(in srgb, currentColor 5%, transparent);
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
           color: inherit; cursor: pointer;
-          font: 500 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          font: 500 13px/1 var(--c-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
           opacity: 0.78; transition: opacity .15s, background .15s, border-color .15s;
         }
         .qsearch-btn:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
@@ -1445,21 +1570,25 @@
         .qsearch-box {
           position: fixed; top: 14px; right: 18px; z-index: 2147483002;
           display: none; align-items: center; gap: 8px;
-          width: min(320px, calc(100vw - 36px));
+          box-sizing: border-box; width: min(320px, calc(100vw - 36px));
           padding: 8px 12px; border-radius: 999px;
-          border: 1px solid rgba(127,127,127,.35);
-          background: rgba(18, 18, 20, 0.92); color: #f5f5f5;
+          border: 1px solid color-mix(in srgb, var(--qs-fg) 22%, transparent);
+          background: color-mix(in srgb, var(--qs-bg) 94%, transparent); color: var(--qs-fg);
+          animation: grow .18s cubic-bezier(.2,.8,.3,1); transform-origin: right center;
           backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
           box-shadow: 0 12px 32px rgba(0,0,0,.35);
-          font: 14px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          font: 14px/1.3 var(--c-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
         }
-        .qsearch-box.light { background: rgba(252, 251, 248, 0.96); color: #161616; }
+        @keyframes grow { from { opacity: 0; transform: scale(.94); } }
+        .qsearch-box:focus-within { border-color: var(--qs-accent); }
         .qsearch-box svg { width: 16px; height: 16px; opacity: 0.65; flex: none; }
         .qsearch-box input {
           flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
           color: inherit; font: inherit;
         }
+        .qsearch-box input::-webkit-search-cancel-button { display: none; }
         .pill {
+          animation: in .16s ease;
           position: fixed; bottom: 16px; right: 18px; z-index: 2147483003;
           display: none; align-items: center; gap: 6px;
           padding: 6px 12px; border-radius: 999px;
@@ -1470,7 +1599,7 @@
           pointer-events: none;
         }
         .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: #1d9bf0; }
-        @media (prefers-reduced-motion: reduce) { .pop { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .pop { transition: none; } .btn, .qsearch-btn, .qsearch-box, .pill { animation: none; } }
       </style>
       <button class="btn" part="btn" aria-label="calm twittuh settings" aria-expanded="false" title="calm twittuh">
         <span class="ico">
@@ -1493,7 +1622,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/>
         </svg>
-        <input type="search" placeholder="Search X…" autocomplete="off" spellcheck="false" />
+        <input type="search" placeholder="Search, or @name" aria-label="Search X, or type @name to open a profile" title="Enter: top results. Shift+Enter: latest." autocomplete="off" spellcheck="false" />
       </form>
       <div class="pill" id="peekPill"><span class="dot"></span><span>Peeking at numbers</span></div>
       <div class="pill" id="toastPill"></div>`;
@@ -1516,13 +1645,45 @@
       const q = searchInput.value.trim();
       toggleSearch(false);
       if (!q) return;
-      location.assign('/search?q=' + encodeURIComponent(q) + '&src=typed_query');
+      goSearch(q, false);
     });
     searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleSearch(false); }
+      else if (e.key === 'Enter' && e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        const q = searchInput.value.trim();
+        toggleSearch(false);
+        if (q) goSearch(q, true);
+      }
     });
+    // Load the panel as soon as the pointer heads for the button, so it opens filled in
+    btn.addEventListener('pointerenter', loadPanel);
+    btn.addEventListener('focus', loadPanel);
 
     root.append(host);
+  }
+
+  // "@name" opens the profile, anything else searches (latest = newest posts first)
+  function goSearch(q, latest) {
+    const handle = /^@(\w{1,15})$/.exec(q);
+    location.assign(handle ? '/' + handle[1]
+      : '/search?q=' + encodeURIComponent(q) + '&src=typed_query' + (latest ? '&f=live' : ''));
+  }
+
+  // Judge by what X is showing, not the OS setting: the two often differ
+  function pageIsLight() {
+    if (root.dataset.calmxMode) return root.dataset.calmxMode === 'light';
+    const [r, g, b] = (pageBackground().match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    return r * 0.299 + g * 0.587 + b * 0.114 > 140;
+  }
+
+  function loadPanel() {
+    if (frame.src) return true;
+    if (!extAlive()) return false;
+    try {
+      frame.src = chrome.runtime.getURL('panel.html?embed&page=' + (pageIsLight() ? 'light' : 'dark'));
+      return true;
+    } catch { return false; }
   }
 
   function showToast(msg) {
@@ -1537,9 +1698,16 @@
     if (!searchBox || !searchBtn) return;
     searchOpen = force ?? !searchOpen;
     if (searchOpen) {
-      const isLight = root.dataset.calmxMode === 'light'
-        || (!root.dataset.calmxMode && !matchMedia('(prefers-color-scheme: dark)').matches);
-      searchBox.classList.toggle('light', isLight);
+      const themed = !S.paused && THEMES[S.theme]?.mode ? THEMES[S.theme] : null;
+      const light = pageIsLight();
+      const pal = themed || { light: '#f7f9f9', dark: '#16181c', accent: '#1d9bf0' };
+      searchBox.style.setProperty('--qs-bg', light ? pal.light : pal.dark);
+      searchBox.style.setProperty('--qs-fg', light ? pal.dark : pal.light);
+      searchBox.style.setProperty('--qs-accent', pal.accent);
+      // Stay inside the empty space beside the timeline when it is wide enough
+      const right = document.querySelector('main')?.getBoundingClientRect().right;
+      const gap = right ? innerWidth - right - 36 : 0;
+      searchBox.style.width = gap >= 200 && gap < 320 ? gap + 'px' : '';
       searchBtn.style.display = 'none';
       searchBox.style.display = 'flex';
       searchInput.value = '';
@@ -1573,17 +1741,9 @@
 
   function togglePanel(force) {
     const next = force ?? !open;
-    if (next && !frame.src) {
-      if (!extAlive()) {
-        showToast('Extension reloaded — refresh the page');
-        return;
-      }
-      try {
-        frame.src = chrome.runtime.getURL('panel.html?embed');
-      } catch {
-        showToast('Extension reloaded — refresh the page');
-        return;
-      }
+    if (next && !loadPanel()) {
+      showToast('Extension reloaded. Refresh the page.');
+      return;
     }
     open = next;
     btn.setAttribute('aria-expanded', open);
@@ -1649,6 +1809,7 @@
 
   function placeLauncher() {
     if (!host || !host.isConnected) buildLauncher();
+    if (booting) return; // appears with the page, not ahead of it
     const m = findMenu();
     const vh = innerHeight, vw = innerWidth;
     let b;
